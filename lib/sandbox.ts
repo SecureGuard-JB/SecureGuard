@@ -464,3 +464,68 @@ export function publicSandbox(sb: Sandbox): Sandbox | { kind: LiveSandbox['kind'
   if (sb.kind === 'sql' || sb.kind === 'nosql' || sb.kind === 'html' || sb.kind === 'race') return sb;
   return { kind: sb.kind };
 }
+
+// ---------------------------------------------------------------------------
+// Learner patches: on sql / nosql / html missions the learner rewrites the vulnerable code
+// itself, and the server really runs that code against the attack, a variant and a normal
+// request. The same pure functions render the browser preview.
+// ---------------------------------------------------------------------------
+export const PATCH_KINDS = ['sql', 'nosql', 'html'] as const;
+export type PatchableSandbox = SqlSandbox | NoSqlSandbox | HtmlSandbox;
+export const MAX_PATCH = 600;
+/** Prefix of errors in the patch itself (not in running it). */
+export const PATCH_ERROR = '패치 오류: ';
+export const isPatchable = (sb: { kind: string } | null | undefined): sb is PatchableSandbox => !!sb && (PATCH_KINDS as readonly string[]).includes(sb.kind);
+
+/** The code the editor starts with: the vulnerable version, written in the patch syntax. */
+export function patchStarter(sb: PatchableSandbox): string {
+  if (sb.kind === 'sql') return sb.query;
+  if (sb.kind === 'nosql') return JSON.stringify(sb.filter);
+  return sb.template;
+}
+
+/** SQL patch: `?` binds the input as a value, '{input}' pastes it into the SQL text. One SELECT only. */
+export function runSqlPatch(engine: SqlEngine, sb: SqlSandbox, code: string, input: string): SandboxRun {
+  const fail = (error: string): SandboxRun => ({ mode: 'secure', query: code, rows: [], error: `${PATCH_ERROR}${error}`, rejected: false, success: false, summary: '패치한 코드를 실행하지 않았습니다.' });
+  if (code.length > MAX_PATCH) return fail(`코드는 ${MAX_PATCH}자 이하여야 합니다.`);
+  if (!/^\s*select\b/i.test(code)) return fail('SELECT 문 하나만 실행할 수 있습니다.');
+  if (SQL_FORBIDDEN.test(code)) return fail('이 실습에서 허용하지 않는 SQL 함수가 들어 있습니다.');
+  const binds = (code.match(/\?/g) ?? []).length;
+  if (!binds && !code.includes('{input}')) return fail('입력값을 쓰지 않는 쿼리입니다. ? 또는 {input} 자리를 넣으세요.');
+  const run = runSql(engine, { ...sb, query: fill(code, input), params: Array(binds).fill('{input}') }, input, false);
+  return { ...run, mode: 'secure' };
+}
+
+/** NoSQL patch: the learner's findOne() filter as JSON; "{input}" marks where the request value goes. */
+export function runNoSqlPatch(sb: NoSqlSandbox, code: string, input: string): SandboxRun {
+  const fail = (error: string): SandboxRun => ({ mode: 'secure', query: code, rows: [], error: `${PATCH_ERROR}${error}`, rejected: false, success: false, summary: '패치한 코드를 실행하지 않았습니다.' });
+  if (code.length > MAX_PATCH) return fail(`코드는 ${MAX_PATCH}자 이하여야 합니다.`);
+  let filter: unknown;
+  try { filter = JSON.parse(code); } catch { return fail('필터가 올바른 JSON이 아닙니다.'); }
+  if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return fail('필터는 JSON 객체여야 합니다.');
+  if (!code.includes('"{input}"')) return fail('요청 값이 들어갈 "{input}" 자리가 없습니다.');
+  const bad = nosqlValueError(filter);
+  if (bad) return fail(bad);
+  return { ...runNoSql({ ...sb, filter: filter as Record<string, unknown> }, input, false), mode: 'secure' };
+}
+
+/** HTML patch tokens: {input} raw · {escapeHtml(input)} special characters as text · {stripScriptTags(input)} removes <script> tags only. */
+const HTML_TOKEN = /\{(input|escapeHtml\(input\)|stripScriptTags\(input\))\}/g;
+export function renderHtmlPatch(template: string, input: string) {
+  const parts: string[] = [];
+  const html = template.replace(HTML_TOKEN, (_, token: string) => {
+    const v = token === 'input' ? input : token === 'escapeHtml(input)' ? escapeHtml(input) : input.replace(/<\/?\s*script\b[^>]*>/gi, '');
+    parts.push(v);
+    return v;
+  });
+  // Markup characters that come from the input can create tags or break out of an attribute.
+  return { html, usesInput: parts.length > 0, unsafe: parts.some(v => /[<>"']/.test(v)) };
+}
+export function runHtmlPatch(sb: HtmlSandbox, code: string, input: string): SandboxRun {
+  const base = { mode: 'secure' as const, query: code, rows: [] as Record<string, string>[], rejected: false };
+  if (code.length > MAX_PATCH) return { ...base, error: `${PATCH_ERROR}코드는 ${MAX_PATCH}자 이하여야 합니다.`, success: false, summary: '실행하지 않았습니다.' };
+  const r = renderHtmlPatch(code, input);
+  if (!r.usesInput) return { ...base, error: `${PATCH_ERROR}댓글이 들어갈 자리({input}, {escapeHtml(input)}, {stripScriptTags(input)})가 없습니다.`, success: false, summary: '실행하지 않았습니다.' };
+  return { ...base, query: r.html, error: null, success: r.unsafe,
+    summary: r.unsafe ? '입력의 <, >, 따옴표가 그대로 HTML에 들어가 태그나 속성을 만들 수 있습니다. 스크립트가 실행될 수 있습니다.' : '입력의 특수문자가 글자로 바뀌어 태그가 만들어지지 않습니다.' };
+}

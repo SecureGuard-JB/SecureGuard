@@ -7,6 +7,8 @@ import { StatusTag } from '@/components/ui';
 import { verdict, type Run } from '@/components/Wargame';
 import type { StepProps } from './GuidedMission';
 import { BonusList, ScoreReceipt } from './ScoreParts';
+import { PatchEditor } from './PatchEditor';
+import { isPatchable } from '@/lib/sandbox';
 import { SandboxPreview, SandboxResult, XssFrame } from './Sandbox';
 
 /** Step titles, purpose and concrete actions shown at the top of each step. */
@@ -157,7 +159,7 @@ export function DefendStep({ lab, lesson, guided, session, go, quiz, setQuiz, qu
   const d = session.defense;
   const report = d?.report;
   const held = Boolean(report?.held);
-  const changed = !d || d.measures.join() !== [...measures].sort().join();
+  const changed = !d || d.viaPatch || d.measures.join() !== [...measures].sort().join();
   const toggle = (id: string) => setMeasures(m => m.includes(id) ? m.filter(x => x !== id) : [...m, id]);
   return <>
     <StepHeader n={4} />
@@ -188,6 +190,7 @@ export function DefendStep({ lab, lesson, guided, session, go, quiz, setQuiz, qu
         {d && <span className="gm-small">검증 {d.tries}회</span>}
       </div>}
     </form>
+    {isPatchable(lab.sandbox) && <PatchEditor sandbox={lab.sandbox} attackInput={attackRun.input} busy={session.busy !== ''} held={held} onSubmit={code => { void session.patch(code); }} />}
     {session.hintError && <p className="form-error" role="alert">{session.hintError}</p>}
 
     {report && <>

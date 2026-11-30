@@ -1,10 +1,9 @@
 import { missionsConfigured } from '@/lib/db';
 import { evaluate, judgeDefense } from '@/lib/mission-engine';
-import { clientKey, emptyGuestMission, guestCookieHeader, rateLimit, readGuestState } from '@/lib/wargame-server';
-import { findMission, json, markVerified, parseJsonBody, recordDefense, sameOrigin, sessionUserId } from '@/lib/wargame-store';
-import { logAttempt } from '@/lib/attempt-log';
-import { ownerForGuest, ownerForUser } from '@/lib/missions';
+import { clientKey, rateLimit } from '@/lib/wargame-server';
+import { findMission, json, parseJsonBody, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 import { attackSucceeds, runSandbox } from '@/lib/sandbox-server';
+import { recordDefenseCheck } from '@/lib/defense-record';
 
 // Defense lab: the learner chooses defense measures. The server applies them to the
 // vulnerable server and replays three tests (the learner's own attack, an attack
@@ -35,26 +34,6 @@ export async function POST(request: Request) {
     const report = judgeDefense(mission, input, measures as string[]);
     // Sandbox missions: once the defense holds, the patched (secure) code really runs the same input.
     const patched = report.held ? await runSandbox(mission, input, true) : null;
-    if (userId) {
-      const before = await markVerified(userId, mission.missionId, false, false);
-      if (!before.attackVerified) return json({ error: '먼저 공격 모드에서 공격을 성공시켜야 합니다.' }, 409);
-      const record = await recordDefense(userId, mission.missionId, report.held, report.inDepth);
-      await logAttempt(ownerForUser(userId), mission.missionId, 'defense', report.held, input);
-      const stats = { defenseTries: record.defenseTries, defenseFirstTry: record.defenseFirstTry, defenseDepth: record.defenseDepth };
-      return json({ report, patched, stats, verified: { attack: record.attackVerified, defense: record.defenseVerified } });
-    }
-    const state = readGuestState(request);
-    const m = state.m[mission.missionId] ?? emptyGuestMission();
-    if (!m.a) return json({ error: '먼저 공격 모드에서 공격을 성공시켜야 합니다.' }, 409);
-    // Bonus conditions are recorded once, by the check that first verifies the defense.
-    if (!m.d) {
-      const firstTry = !m.t;
-      m.t = (m.t ?? 0) + 1;
-      if (report.held) { m.d = true; m.b = (firstTry ? 1 : 0) | (report.inDepth ? 2 : 0); }
-    }
-    state.m[mission.missionId] = m;
-    await logAttempt(ownerForGuest(state.id), mission.missionId, 'defense', report.held, input);
-    const stats = { defenseTries: m.t ?? 0, defenseFirstTry: ((m.b ?? 0) & 1) === 1, defenseDepth: ((m.b ?? 0) & 2) === 2 };
-    return json({ report, patched, stats, verified: { attack: m.a, defense: m.d } }, 200, { 'Set-Cookie': guestCookieHeader(request, state) });
+    return recordDefenseCheck(request, userId, mission.missionId, input, report, patched);
   } catch { return json({ error: '방어 검증을 처리하지 못했습니다.' }, 503); }
 }

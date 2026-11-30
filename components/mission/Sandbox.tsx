@@ -85,7 +85,7 @@ type FrameEvent = { k: string; d: string };
 const EVENT_LABEL: Record<string, string> = { alert: 'alert() 호출', confirm: 'confirm() 호출', prompt: 'prompt() 호출', print: 'print() 호출', cookie: 'document.cookie 읽기', fetch: '외부로 요청 시도' };
 
 /** The victim's page. Reports what the payload did (alert, cookie read, outbound request). */
-export function XssFrame({ sandbox, input, secure }: { sandbox: HtmlSandbox; input: string; secure: boolean }) {
+export function XssFrame({ sandbox, input, secure, quietNote }: { sandbox: HtmlSandbox; input: string; secure: boolean; quietNote?: string }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const token = useId();
   const [events, setEvents] = useState<FrameEvent[]>([]);
@@ -107,7 +107,7 @@ export function XssFrame({ sandbox, input, secure }: { sandbox: HtmlSandbox; inp
     <div className="gm-xss-log" role="status" aria-live="polite">
       <StatusTag state={ran ? 'danger' : loaded ? 'done' : 'idle'}>{ran ? '스크립트 실행됨' : loaded ? '스크립트 실행 없음' : '그리는 중…'}</StatusTag>
       {ran ? <ul>{events.map((ev, i) => <li key={i}><b>{EVENT_LABEL[ev.k] ?? ev.k}</b>{ev.k === 'cookie' ? ` → "${sandbox.cookie}"` : ev.d ? ` · ${ev.d}` : ''}</li>)}</ul>
-        : loaded && <p className="gm-small">{secure ? '댓글이 글자로만 표시되어 아무 코드도 실행되지 않았습니다.' : '이 댓글에서는 스크립트가 실행되지 않았습니다. 태그나 이벤트 속성을 넣어 보세요.'}</p>}
+        : loaded && <p className="gm-small">{quietNote ?? (secure ? '댓글이 글자로만 표시되어 아무 코드도 실행되지 않았습니다.' : '이 댓글에서는 스크립트가 실행되지 않았습니다. 태그나 이벤트 속성을 넣어 보세요.')}</p>}
     </div>
   </div>;
 }

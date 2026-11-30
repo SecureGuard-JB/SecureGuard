@@ -43,7 +43,7 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
   const [lastAttack, setLastAttack] = useState<Run | null>(null);
   const [attackRun, setAttackRun] = useState<Run | null>(null); // last successful attack
   const [history, setHistory] = useState<Run[]>([]); // this session's attack attempts, newest first
-  const [defense, setDefense] = useState<{ measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null } | null>(null);
+  const [defense, setDefense] = useState<{ measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null; viaPatch?: boolean } | null>(null);
   const [evidence, setEvidence] = useState<string | null>(null);
   const [attempts, setAttempts] = useState({ attack: current.attackVerified, defense: current.defenseVerified });
   const [hints, setHints] = useState<string[]>([]);
@@ -98,6 +98,20 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
       const r = await post<{ report: DefenseReport; patched?: SandboxRun | null; stats: Pick<MissionRecord, 'defenseTries' | 'defenseFirstTry' | 'defenseDepth'>; verified: { attack: boolean; defense: boolean } }>('/api/wargame/defend', { missionId: lab.id, input: attackRun.input, measures });
       if (!r.ok) throw new Error(r.data.error);
       setDefense(d => ({ measures, report: r.data.report, tries: (d?.tries ?? 0) + 1, patched: r.data.patched ?? null }));
+      setAttempts(r.data.verified);
+      update({ attackVerified: r.data.verified.attack, defenseVerified: r.data.verified.defense, ...r.data.stats });
+    } catch (error) { setHintError(error instanceof Error && error.message ? error.message : '서버에 연결하지 못했습니다. 잠시 후 다시 실행하세요.'); }
+    finally { setBusy(''); }
+  }
+
+  /** Sends the learner's own patched code; the server runs it against three requests. */
+  async function patch(code: string): Promise<void> {
+    if (!attackRun || busy) return;
+    setBusy('run'); setHintError('');
+    try {
+      const r = await post<{ report: DefenseReport; stats: Pick<MissionRecord, 'defenseTries' | 'defenseFirstTry' | 'defenseDepth'>; verified: { attack: boolean; defense: boolean } }>('/api/wargame/patch', { missionId: lab.id, input: attackRun.input, code });
+      if (!r.ok) throw new Error(r.data.error);
+      setDefense(d => ({ measures: [], report: r.data.report, tries: (d?.tries ?? 0) + 1, patched: null, viaPatch: true }));
       setAttempts(r.data.verified);
       update({ attackVerified: r.data.verified.attack, defenseVerified: r.data.verified.defense, ...r.data.stats });
     } catch (error) { setHintError(error instanceof Error && error.message ? error.message : '서버에 연결하지 못했습니다. 잠시 후 다시 실행하세요.'); }
@@ -172,5 +186,5 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
   }
 
   return <GuidedMission lab={lab} lesson={lesson} guided={resolveGuided(lesson)} signedIn={signedIn} record={current} done={done} nextLab={nextLab} onBack={onBack} onOpen={onOpen}
-    session={{ input, setInput, lastAttack, attackRun, history, defense, defend, evidence, attempts, hints, revealedSample, openHint, setOpenHint, hintError, flag, setFlag, feedback, setFeedback, busy, clear, run, revealHint, fillSample, submitFlag, replay }} />;
+    session={{ input, setInput, lastAttack, attackRun, history, defense, defend, patch, evidence, attempts, hints, revealedSample, openHint, setOpenHint, hintError, flag, setFlag, feedback, setFeedback, busy, clear, run, revealHint, fillSample, submitFlag, replay }} />;
 }

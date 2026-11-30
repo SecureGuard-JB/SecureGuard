@@ -213,3 +213,18 @@ test('defense bonus: only the first check counts, and bonuses reach the score', 
   r = await b('/api/wargame/simulate', { missionId: lab.id, input: 'secure-guard-utils' });
   assert.match(r.data.evidence, /npm install secure-guard-utils/);
 });
+
+test('defense by writing code: the patch API runs the learner code and can verify the defense', { skip }, async () => {
+  const lab = labs.find(l => l.id === 'injection');
+  const call = client();
+  let r = await call('/api/wargame/patch', { missionId: lab.id, input: lab.sample, code: 'SELECT 1' });
+  assert.equal(r.status, 409, 'the attack must be verified before any defense check');
+  await call('/api/wargame/simulate', { missionId: lab.id, input: lab.sample });
+  assert.equal((await call('/api/wargame/patch', { missionId: lab.id, input: lab.sample, code: 'x'.repeat(700) })).status, 400);
+  assert.equal((await call('/api/wargame/patch', { missionId: 'auth', input: '1234', code: 'x' })).status, 400, 'auth attack not verified / not patchable');
+  r = await call('/api/wargame/patch', { missionId: lab.id, input: lab.sample, code: "SELECT id, name, role, memo FROM users WHERE name = '{input}' AND password = '1234'" });
+  assert.equal(r.status, 200); assert.equal(r.data.report.held, false); assert.equal(r.data.verified.defense, false);
+  r = await call('/api/wargame/patch', { missionId: lab.id, input: lab.sample, code: "SELECT id, name, role, memo FROM users WHERE name = ? AND password = '1234'" });
+  assert.equal(r.data.report.held, true); assert.equal(r.data.verified.defense, true);
+  assert.equal(r.data.stats.defenseFirstTry, false, 'second check: no first-try bonus');
+});

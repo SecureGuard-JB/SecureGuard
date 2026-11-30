@@ -268,3 +268,11 @@
 .rank-me td { background: rgba(185, 218, 124, .08); }
 .rank-me td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .log-kind { display: inline-block; min-width: 46px; }
+
+/* Learner patch editor (방어하기) */
+.gm-patch { margin: 28px 0 0; padding: 18px 0 0; border-top: 1px dashed var(--line-strong); }
+.gm-patch h3 { font-size: 17px; margin: 0 0 8px; }
+.gm-patch h3 .gm-small { display: block; font-weight: 400; margin-top: 2px; }
+.gm-patch-how { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 2px; }
+.gm-patch-code { width: 100%; min-height: 84px; resize: vertical; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; }
+.gm-patch-preview { margin-top: 14px; }

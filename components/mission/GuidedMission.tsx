@@ -18,8 +18,9 @@ import { DefendStep, ObserveStep, PracticeStep, STEPS, SubmitStep, UnderstandSte
 export type MissionSession = {
   input: string; setInput: (value: string) => void;
   lastAttack: Run | null; attackRun: Run | null; history: Run[]; evidence: string | null;
-  defense: { measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null } | null;
+  defense: { measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null; viaPatch?: boolean } | null;
   defend: (measures: string[]) => Promise<void>;
+  patch: (code: string) => Promise<void>;
   attempts: { attack: boolean; defense: boolean };
   hints: string[]; revealedSample: RevealedSample | null; openHint: number | null; setOpenHint: Dispatch<SetStateAction<number | null>>; hintError: string;
   flag: string; setFlag: (value: string) => void;

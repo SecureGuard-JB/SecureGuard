@@ -208,3 +208,47 @@ test('server-only sandbox data (signing key, wordlist) never reaches the browser
   assert.deepEqual(pub.find(p => p.id === 'integrity').sandbox, { kind: 'hmac' });
   assert.equal(pub.find(p => p.id === 'design').sandbox.kind, 'race', 'race runs in the browser too');
 });
+
+/* ---------- learner patches (방어하기: 코드 직접 고치기) ---------- */
+test('a learner patch is judged by really running it against the attack, a variant and a normal request', async () => {
+  const { judgePatch } = await import('../lib/sandbox-check.ts');
+  const judge = (id, code) => judgePatch(mission(id), mission(id).sample, code);
+  const ok = async (id, code) => (await judge(id, code)).held;
+  // the right fixes hold
+  assert.equal(await ok('injection', "SELECT id, name, role, memo FROM users WHERE name = ? AND password = '1234'"), true);
+  assert.equal(await ok('access', "SELECT id, owner, title, body FROM documents WHERE id = ? AND owner = 'student'"), true);
+  assert.equal(await ok('nosql', '{"name":"admin","password":{"$eq":"{input}"}}'), true);
+  assert.equal(await ok('xss', '<div class="comment">{escapeHtml(input)}</div>'), true);
+  // the vulnerable starter code does not
+  for (const id of ['injection', 'access', 'nosql', 'xss']) {
+    const { patchStarter } = await import('../lib/sandbox.ts');
+    assert.equal(await ok(id, patchStarter(mission(id).sandbox)), false, `${id} starter must fail`);
+  }
+  // blocking only the seen attack fails on the variant
+  const blacklist = await judge('access', "SELECT id, owner, title, body FROM documents WHERE id = ? AND id != 1002");
+  assert.deepEqual(blacklist.tests.map(t => t.ok), [true, false, true]);
+  // removing <script> tags only is not enough
+  assert.equal(await ok('xss', '<div class="comment">{stripScriptTags(input)}</div>'), false);
+  // breaking the feature fails the normal request
+  const broken = await judge('access', "SELECT id, owner, title, body FROM documents WHERE id = ? AND owner = 'nobody'");
+  assert.equal(broken.held, false);
+  assert.equal(broken.tests[2].ok, false);
+  // a query that ignores the input, a non-SELECT and forbidden functions are refused
+  assert.match((await judge('injection', 'SELECT id, name, role, memo FROM users WHERE 1=0')).summary, /입력값을 쓰지 않는/);
+  assert.match((await judge('injection', "DELETE FROM users WHERE name = ?")).summary, /SELECT 문/);
+  assert.match((await judge('injection', "SELECT readfile(?) AS name")).summary, /허용하지 않는/);
+  assert.match((await judge('nosql', '{"$where":"true","password":"{input}"}')).summary, /\$where/);
+  // missions without a patchable sandbox
+  assert.equal(await judgePatch(mission('auth'), '1234', 'x'), null);
+});
+
+test('html patch rendering: escaping removes markup, raw input keeps it', async () => {
+  const { renderHtmlPatch } = await import('../lib/sandbox.ts');
+  const p = '<img src=x onerror=alert(1)>';
+  assert.equal(renderHtmlPatch('<p>{escapeHtml(input)}</p>', p).unsafe, false);
+  assert.match(renderHtmlPatch('<p>{escapeHtml(input)}</p>', p).html, /&lt;img/);
+  assert.equal(renderHtmlPatch('<p>{input}</p>', p).unsafe, true);
+  assert.equal(renderHtmlPatch('<p title="{input}">x</p>', '" onmouseover="alert(1)').unsafe, true, 'attribute breakout counts');
+  assert.equal(renderHtmlPatch('<p>{stripScriptTags(input)}</p>', '<script>alert(1)</script>').unsafe, false);
+  assert.equal(renderHtmlPatch('<p>static</p>', p).usesInput, false);
+});
