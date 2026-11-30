@@ -6,13 +6,20 @@
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
 import { validateMission } from '../lib/mission-engine.ts';
+import { sandboxErrorsFor } from '../lib/sandbox-check.ts';
 import { FlagInstance, Mission } from '../lib/db.ts';
 
 const force = process.argv.includes('--force');
 if (!process.env.MONGODB_URI) { console.error('MONGODB_URI is not set (use --env-file).'); process.exit(1); }
 
 const seed = JSON.parse(readFileSync(new URL('../data/missions.seed.json', import.meta.url), 'utf8'));
-const invalid = seed.missions.map(m => [m.missionId, validateMission(m).errors]).filter(([, e]) => e.length);
+const invalid = [];
+for (const m of seed.missions) {
+  const { errors, mission } = validateMission(m);
+  // Missions with a real-execution sandbox must also behave as described when really run.
+  const all = mission ? [...errors, ...await sandboxErrorsFor(mission)] : errors;
+  if (all.length) invalid.push([m.missionId, all]);
+}
 if (invalid.length) { for (const [id, e] of invalid) console.error(`${id}: ${e.join(' / ')}`); process.exit(1); }
 
 await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });

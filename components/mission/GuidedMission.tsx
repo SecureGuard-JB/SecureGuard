@@ -10,6 +10,7 @@ import { scorePreview } from './ScoreParts';
 import type { GuidedContent, Lesson } from '@/lib/lessons';
 import type { ClearInfo, Lab, RevealedSample, Run } from '@/components/Wargame';
 import type { DefenseReport } from '@/lib/mission-engine';
+import type { SandboxRun } from '@/lib/sandbox';
 import { HelpDialog, type HelpTab } from './HelpDialog';
 import { DefendStep, ObserveStep, PracticeStep, STEPS, SubmitStep, UnderstandStep } from './GuidedSteps';
 
@@ -17,7 +18,7 @@ import { DefendStep, ObserveStep, PracticeStep, STEPS, SubmitStep, UnderstandSte
 export type MissionSession = {
   input: string; setInput: (value: string) => void;
   lastAttack: Run | null; attackRun: Run | null; history: Run[]; evidence: string | null;
-  defense: { measures: string[]; report: DefenseReport; tries: number } | null;
+  defense: { measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null } | null;
   defend: (measures: string[]) => Promise<void>;
   attempts: { attack: boolean; defense: boolean };
   hints: string[]; revealedSample: RevealedSample | null; openHint: number | null; setOpenHint: Dispatch<SetStateAction<number | null>>; hintError: string;
@@ -101,7 +102,9 @@ export function GuidedMission({ lab, lesson, guided, signedIn, record, done, nex
       <Body {...props} />
     </section>
 
-    <p className="gm-note">정해진 규칙으로 판정하는 교육용 시뮬레이션입니다. 실제 서버나 데이터베이스에 요청을 보내지 않으며, 결과 데이터와 FLAG는 모두 가상 값입니다.</p>
+    <p className="gm-note">{lab.sandbox
+      ? '이 미션은 공격을 실제로 실행합니다. 단, 가짜 데이터가 든 일회용 실습 환경(메모리 DB 또는 격리된 iframe)에서만 실행되어 실제 서비스 데이터에는 닿지 않습니다. 결과 데이터와 FLAG는 모두 가상 값입니다.'
+      : '정해진 규칙으로 판정하는 교육용 시뮬레이션입니다. 실제 서버나 데이터베이스에 요청을 보내지 않으며, 결과 데이터와 FLAG는 모두 가상 값입니다.'}</p>
     <HelpDialog dialogRef={dialogRef} tab={helpTab} setTab={setHelpTab} step={step} {...props} />
   </article>;
 }

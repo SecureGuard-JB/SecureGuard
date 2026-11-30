@@ -2,12 +2,13 @@ import type { NextConfig } from "next";
 
 // Security headers for every route (Next.js "CSP without nonces" pattern).
 // 'unsafe-inline' is required for the inline scripts Next.js emits; 'unsafe-eval'
-// only in `next dev` (React dev tooling). upgrade-insecure-requests only on Vercel
-// (HTTPS), so a local `next start` over http keeps working.
+// only in `next dev` (React dev tooling). 'wasm-unsafe-eval' lets the SQL Injection mission
+// compile SQLite (sql.js WebAssembly) in the browser; it does not allow eval() of JavaScript.
+// upgrade-insecure-requests only on Vercel (HTTPS), so a local `next start` over http keeps working.
 const isDev = process.env.NODE_ENV === "development";
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",

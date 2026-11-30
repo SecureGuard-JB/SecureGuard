@@ -2,6 +2,9 @@ import { missionsConfigured } from '@/lib/db';
 import { evaluate, judgeDefense } from '@/lib/mission-engine';
 import { clientKey, emptyGuestMission, guestCookieHeader, rateLimit, readGuestState } from '@/lib/wargame-server';
 import { findMission, json, markVerified, parseJsonBody, recordDefense, sameOrigin, sessionUserId } from '@/lib/wargame-store';
+import { logAttempt } from '@/lib/attempt-log';
+import { ownerForGuest, ownerForUser } from '@/lib/missions';
+import { attackSucceeds, runSandbox } from '@/lib/sandbox-server';
 
 // Defense lab: the learner chooses defense measures. The server applies them to the
 // vulnerable server and replays three tests (the learner's own attack, an attack
@@ -27,15 +30,18 @@ export async function POST(request: Request) {
     if (!mission) return json({ error: '미션 번호가 올바르지 않습니다.' }, 400);
     const known = new Set(mission.defenseLab.options.map(o => o.id));
     if (!(measures as string[]).every(id => known.has(id))) return json({ error: '이 미션에 없는 방어책입니다.' }, 400);
-    if (!evaluate(mission.rule, input, false).attacked) return json({ error: '실습하기에서 공격에 성공한 입력으로 방어를 검증하세요.' }, 400);
+    if (!await attackSucceeds(mission, input, evaluate(mission.rule, input, false).attacked)) return json({ error: '실습하기에서 공격에 성공한 입력으로 방어를 검증하세요.' }, 400);
 
     const report = judgeDefense(mission, input, measures as string[]);
+    // Sandbox missions: once the defense holds, the patched (secure) code really runs the same input.
+    const patched = report.held ? await runSandbox(mission, input, true) : null;
     if (userId) {
       const before = await markVerified(userId, mission.missionId, false, false);
       if (!before.attackVerified) return json({ error: '먼저 공격 모드에서 공격을 성공시켜야 합니다.' }, 409);
       const record = await recordDefense(userId, mission.missionId, report.held, report.inDepth);
+      await logAttempt(ownerForUser(userId), mission.missionId, 'defense', report.held, input);
       const stats = { defenseTries: record.defenseTries, defenseFirstTry: record.defenseFirstTry, defenseDepth: record.defenseDepth };
-      return json({ report, stats, verified: { attack: record.attackVerified, defense: record.defenseVerified } });
+      return json({ report, patched, stats, verified: { attack: record.attackVerified, defense: record.defenseVerified } });
     }
     const state = readGuestState(request);
     const m = state.m[mission.missionId] ?? emptyGuestMission();
@@ -47,7 +53,8 @@ export async function POST(request: Request) {
       if (report.held) { m.d = true; m.b = (firstTry ? 1 : 0) | (report.inDepth ? 2 : 0); }
     }
     state.m[mission.missionId] = m;
+    await logAttempt(ownerForGuest(state.id), mission.missionId, 'defense', report.held, input);
     const stats = { defenseTries: m.t ?? 0, defenseFirstTry: ((m.b ?? 0) & 1) === 1, defenseDepth: ((m.b ?? 0) & 2) === 2 };
-    return json({ report, stats, verified: { attack: m.a, defense: m.d } }, 200, { 'Set-Cookie': guestCookieHeader(request, state) });
+    return json({ report, patched, stats, verified: { attack: m.a, defense: m.d } }, 200, { 'Set-Cookie': guestCookieHeader(request, state) });
   } catch { return json({ error: '방어 검증을 처리하지 못했습니다.' }, 503); }
 }

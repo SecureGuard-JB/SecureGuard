@@ -1,6 +1,8 @@
 // Data-driven judging engine. Each mission stores its judging rule in MongoDB
 // (missions.rule); this module interprets it. No mission-specific code lives here.
-// Kept free of imports so it can run in Route Handlers, the admin validator and tests.
+// Imports only ./sandbox.ts (no framework code) so it can run in Route Handlers, the
+// admin validator, the seed script and tests.
+import { runNoSql, sandboxBehaviorErrors, sandboxShapeErrors, type Sandbox } from './sandbox.ts';
 
 export type Simulation = { attacked: boolean; blocked: boolean; title: string; detail: string; output: string };
 export type RuleResult = 'attack' | 'normal' | 'invalid';
@@ -291,6 +293,8 @@ export type MissionData = {
   trace: string;
   /** Defense lab. Only prompt and option id/label reach the browser. */
   defenseLab: DefenseLab;
+  /** Optional real-execution sandbox (fake data only). Public: the browser runs it for live practice. */
+  sandbox?: Sandbox;
 };
 
 /** What the browser receives: no rule, attack sample, flag prefix, evidence or hints. */
@@ -380,7 +384,15 @@ export function validateMission(input: unknown): { errors: string[]; mission: Mi
   if (evaluate(rule, normal, false).attacked) e.push('정상 입력(normal)이 공격으로 판정됩니다.');
   if (!(m.trace as string).includes('{input}')) e.push('trace에 {input} 자리표시자가 있어야 합니다.');
   for (const x of defenseLabErrors(m.defenseLab, rule)) e.push(x);
+  if (m.sandbox !== undefined && m.sandbox !== null) {
+    const shape = sandboxShapeErrors(m.sandbox);
+    e.push(...shape);
+    // nosql runs synchronously; sql (WebAssembly) is checked by sandboxErrors() in lib/sandbox-server.ts.
+    const sb = m.sandbox as Sandbox;
+    if (!shape.length && sb.kind === 'nosql' && !e.length) e.push(...sandboxBehaviorErrors((input, secure) => runNoSql(sb, input, secure), { sample, normal, variant: (m.defenseLab as DefenseLab).variant.input }));
+  }
   if (e.length) return { errors: e, mission: null };
   const keys: (keyof MissionData)[] = ['missionId', 'order', 'published', 'categoryId', 'level', 'title', 'ko', 'category', 'icon', 'color', 'description', 'objective', 'field', 'sample', 'normal', 'cause', 'defense', 'vulnerable', 'secure', 'rule', 'flagPrefix', 'evidence', 'hints', 'lesson', 'trace', 'defenseLab'];
+  if (m.sandbox !== undefined && m.sandbox !== null) keys.push('sandbox');
   return { errors: [], mission: Object.fromEntries(keys.map(k => [k, m[k]])) as MissionData };
 }

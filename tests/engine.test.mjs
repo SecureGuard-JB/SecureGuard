@@ -20,8 +20,9 @@ const common = ['', ' ', 'a', 'abc', '0', '1', '4', '5', '8', '1000', '1001', ' 
   'signed', 'TAMPERED', ' tampered', 'maybe',
   'ok', 'OK', ' timeout', 'Timeout', 'slow'];
 
-test('seed contains the 12 original missions with valid rules', () => {
-  assert.equal(missions.length, 12);
+test('seed contains the 12 original missions plus NoSQL Injection, all with valid rules', () => {
+  assert.equal(missions.length, 13);
+  assert.ok(missions.some(m => m.missionId === 'nosql'));
   for (const m of missions) assert.deepEqual(ruleErrors(m.rule), [], `${m.missionId} rule`);
 });
 
@@ -29,7 +30,7 @@ test('data-driven engine judges exactly like the former hardcoded simulate()', (
   // Judging (attacked/blocked/title/detail) is identical. Outputs now add details computed
   // from the input (query text, password length, looked-up document…) after the former text.
   let compared = 0;
-  for (const m of missions) {
+  for (const m of missions.filter(x => x.missionId !== 'nosql')) { // nosql was added later and has no legacy version
     for (const input of [...common, m.sample, m.normal]) {
       for (const defense of [false, true]) {
         const now = evaluate(m.rule, input, defense), old = legacySimulate(m.missionId, input, defense);
@@ -129,7 +130,11 @@ test('outputs and evidence are computed from the learner input', async () => {
   const { classify, fillTemplate: fill, crackTime, editDistance } = await import('../lib/mission-engine.ts');
   const m = id => missions.find(x => x.missionId === id);
   const ev = (id, input) => fill(m(id).evidence, { ...classify(m(id).rule, input).vars, flag: 'SG{t_1}' });
-  assert.match(ev('injection', "zz' --"), /name = 'zz' --'/);
+  // injection evidence shows the query that really ran on the throwaway SQLite DB
+  assert.ok(m('injection').evidence.includes('{query}') && m('injection').evidence.includes('{rows}'));
+  const { loadSqlEngine } = await import('../lib/sandbox-check.ts');
+  const { runSql } = await import('../lib/sandbox.ts');
+  assert.match(runSql(await loadSqlEngine(), m('injection').sandbox, "zz' --", false).query, /name = 'zz' --'/);
   assert.match(evaluate(m('injection').rule, 'a UNION b', false).output, /해석된 부분: UNION/);
   assert.match(ev('access', '1004'), /owner=admin/);
   assert.match(ev('access', '1003'), /장학금/);

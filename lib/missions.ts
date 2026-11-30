@@ -4,6 +4,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { connectDB, FlagInstance, Mission } from '@/lib/db';
 import { owaspCategories } from '@/lib/labs';
 import { classify, fillTemplate, toPublicMissions as stripForBrowser, type MissionData, type PublicMission } from '@/lib/mission-engine';
+import type { SandboxRun } from '@/lib/sandbox';
 
 const CACHE_MS = 30_000;
 let cache: { at: number; list: MissionData[] } | null = null;
@@ -69,7 +70,11 @@ export async function verifyOwnerFlag(ownerKey: string, missionId: string, submi
   return timingSafeEqual(digest(instance.flag), digest(submitted.trim()));
 }
 
-/** Evidence is computed from the learner's own input (same template variables as the rule outputs) plus their own flag. */
-export function fillEvidence(mission: MissionData, flag: string, input: string) {
-  return fillTemplate(mission.evidence, { ...classify(mission.rule, input).vars, flag });
+/**
+ * Evidence is computed from the learner's own input (same template variables as the rule outputs) plus their own flag.
+ * Missions with a real-execution sandbox also get {query} (the statement that actually ran) and {rows} (what it returned).
+ */
+export function fillEvidence(mission: MissionData, flag: string, input: string, run?: SandboxRun | null) {
+  const extra: Record<string, string> = run ? { query: run.query, rows: run.rows.length ? run.rows.map(r => JSON.stringify(r)).join('\n') : '(반환된 행 없음)' } : {};
+  return fillTemplate(mission.evidence, { ...classify(mission.rule, input).vars, ...extra, flag });
 }

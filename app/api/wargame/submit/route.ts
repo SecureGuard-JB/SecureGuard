@@ -1,3 +1,4 @@
+import { logAttempt } from '@/lib/attempt-log';
 import { missionsConfigured } from '@/lib/db';
 import { ownerForGuest, ownerForUser, verifyOwnerFlag } from '@/lib/missions';
 import { clampInt, emptyRecord, FLAG_PATTERN, MAX_HINTS, scoreBreakdown } from '@/lib/wargame';
@@ -38,7 +39,9 @@ export async function POST(request: Request) {
       if (!m.a || !m.d) return json({ error: NEED_CHECKS, needs: { attack: !m.a, defense: !m.d } }, 409);
       const hintsUsed = Math.max(m.h, clampInt(body.hintsUsed, 0, MAX_HINTS));
       const wrong = Math.max(m.w, clampInt(body.wrongSubmissions, 0, 1000));
-      if (!await verifyOwnerFlag(ownerForGuest(state.id), mission.missionId, flag)) {
+      const correct = await verifyOwnerFlag(ownerForGuest(state.id), mission.missionId, flag);
+      await logAttempt(ownerForGuest(state.id), mission.missionId, 'submit', correct, '');
+      if (!correct) {
         state.m[mission.missionId] = { ...m, h: hintsUsed, w: wrong + 1 };
         return json({ correct: false, message: WRONG, wrongSubmissions: wrong + 1 }, 200, { 'Set-Cookie': guestCookieHeader(request, state) });
       }
@@ -50,7 +53,9 @@ export async function POST(request: Request) {
 
     const record = await getRecord(userId, mission.missionId);
     if (!record.attackVerified || !record.defenseVerified) return json({ error: NEED_CHECKS, needs: { attack: !record.attackVerified, defense: !record.defenseVerified } }, 409);
-    if (!await verifyOwnerFlag(ownerForUser(userId), mission.missionId, flag)) {
+    const correct = await verifyOwnerFlag(ownerForUser(userId), mission.missionId, flag);
+    await logAttempt(ownerForUser(userId), mission.missionId, 'submit', correct, '');
+    if (!correct) {
       const updated = await addWrongSubmission(userId, mission.missionId);
       return json({ correct: false, message: WRONG, wrongSubmissions: updated.wrongSubmissions });
     }

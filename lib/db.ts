@@ -49,6 +49,8 @@ const missionSchema = new mongoose.Schema({
   lesson: { type: mongoose.Schema.Types.Mixed, required: true },
   trace: String,
   defenseLab: { type: mongoose.Schema.Types.Mixed, required: true },
+  // Optional real-execution sandbox (lib/sandbox.ts): fake data only, public.
+  sandbox: { type: mongoose.Schema.Types.Mixed, default: undefined },
   updatedBy: { type: String, default: null },
 }, { timestamps: true, minimize: false });
 // One random flag per (owner, mission). owner = "u:<userId>" or "g:<guestId>".
@@ -61,6 +63,20 @@ const flagInstanceSchema = new mongoose.Schema({
 }, { timestamps: true });
 flagInstanceSchema.index({ ownerKey: 1, missionId: 1 }, { unique: true });
 flagInstanceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// Every attack / defense / FLAG attempt (for the learner's own history, mission statistics
+// and the A09 logging lesson). Inputs are lab payloads, truncated; entries expire after 30 days.
+const attemptLogSchema = new mongoose.Schema({
+  ownerKey: { type: String, required: true },
+  missionId: { type: String, required: true },
+  kind: { type: String, enum: ['attack', 'defense', 'submit'], required: true },
+  success: { type: Boolean, required: true },
+  input: { type: String, default: '' },
+  expiresAt: { type: Date, required: true },
+}, { timestamps: { createdAt: true, updatedAt: false } });
+attemptLogSchema.index({ ownerKey: 1, createdAt: -1 });
+attemptLogSchema.index({ missionId: 1, kind: 1 });
+attemptLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const AttemptLog = mongoose.models.AttemptLog || mongoose.model('AttemptLog', attemptLogSchema);
 export const Mission = mongoose.models.Mission || mongoose.model('Mission', missionSchema);
 export const FlagInstance = mongoose.models.FlagInstance || mongoose.model('FlagInstance', flagInstanceSchema);
 export const User = mongoose.models.User || mongoose.model('User', userSchema);

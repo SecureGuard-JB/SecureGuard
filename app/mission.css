@@ -244,3 +244,27 @@
 .gm-newbest { margin: 10px 0 0; font-weight: 700; color: var(--ok); }
 .gm-challenge { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--surface); font-size: 14.5px; }
 .gm-challenge b { display: block; margin-bottom: 2px; }
+
+/* ---------- Real-execution sandboxes (components/mission/Sandbox.tsx) ---------- */
+.gm-sbx { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.gm-sbx-preview { border-style: dashed; }
+.gm-sbx-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 6px; }
+.gm-sbx-head h3 { margin: 0; font-size: 15px; }
+.gm-sbx-head h3 .gm-small { margin-left: 6px; font-weight: 400; }
+.gm-sbx-query { margin-top: 4px; }
+.gm-sbx-error { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--warn); background: rgba(231, 176, 98, .08); color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
+.gm-sbx-rows { margin-top: 10px; }
+.gm-sbx-rows td { font-size: 13px; }
+.gm-sbx-summary { margin: 10px 0 0; }
+.gm-sbx-stale { opacity: .55; }
+.gm-xss { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+.gm-xss-frame { width: 100%; min-height: 150px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: #fff; }
+.gm-xss-log { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 13.5px; }
+.gm-xss-log ul { margin: 8px 0 0; padding-left: 18px; }
+.gm-xss-log li { margin: 3px 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .gm-xss { grid-template-columns: 1fr; } }
+
+/* ---------- Ranking (Playground) ---------- */
+.rank-me td { background: rgba(185, 218, 124, .08); }
+.rank-me td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.log-kind { display: inline-block; min-width: 46px; }

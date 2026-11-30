@@ -34,7 +34,7 @@ test('XSS input remains inert text in output', () => {
 });
 test('all ten 2025 categories have a working representative scenario', () => {
   assert.deepEqual(owaspCategories.map(c => c.id), ['A01','A02','A03','A04','A05','A06','A07','A08','A09','A10']);
-  assert.equal(labs.length, 12);
+  assert.equal(labs.length, 13);
   assert.equal(new Set(labs.map(l => l.id)).size, labs.length);
   for (const category of owaspCategories) {
     assert.ok(labs.some(l => l.categoryId === category.id));
@@ -50,7 +50,10 @@ test('all ten 2025 categories have a working representative scenario', () => {
 test('existing progress survives expansion without marking new scenarios complete', () => {
   const old = ['injection', 'xss', 'csrf', 'auth', 'access', 'config'];
   assert.deepEqual(normalizeCompleted([...old, 'injection', 'unknown', null]), old);
-  assert.equal(completedCategories(old).length, 4);
+  // A05 now has three missions (injection, nosql, xss): the new NoSQL mission is not auto-completed,
+  // so A05 is no longer complete for this old progress (A01, A02, A07 still are).
+  assert.equal(completedCategories(old).length, 3);
+  assert.equal(completedCategories([...old, 'nosql']).length, 4);
   assert.equal(completedCategories([]).length, 0);
   assert.equal(completedCategories(labs.map(l => l.id)).length, 10);
   assert.equal(completedCategories(['access']).length, 0);

@@ -11,11 +11,16 @@ import { Meter, PageHeader, SectionHeader, StatusTag, type TagState } from '@/co
 const GUEST_PROGRESS_KEY = 'secureguard-guest-progress';
 const GUEST_WARGAME_KEY = 'secureguard-guest-wargame';
 
-type Tab = 'dashboard' | 'missions' | 'guide' | 'report' | 'notices';
+type Tab = 'dashboard' | 'missions' | 'guide' | 'report' | 'ranking' | 'notices';
 type Lab = PublicMission;
 type Records = Record<string, MissionRecord>;
 type Notice = { _id: string; title: string; content: string; author: string; authorId: string; createdAt: string };
-const nav: { id: Tab; title: string }[] = [{ id: 'dashboard', title: '대시보드' }, { id: 'missions', title: '워게임 미션' }, { id: 'guide', title: '시큐어코딩 가이드' }, { id: 'report', title: '학습 리포트' }, { id: 'notices', title: '학습 게시판' }];
+type Attempt = { missionId: string; kind: 'attack' | 'defense' | 'submit'; success: boolean; input: string; createdAt: string };
+type RankingRow = { rank: number; name: string; score: number; solved: number; me: boolean };
+type MissionStat = { missionId: string; attacks: number; attackSuccess: number; defenses: number; defenseSuccess: number; submits: number; solves: number; players: number; solvers: number };
+const nav: { id: Tab; title: string }[] = [{ id: 'dashboard', title: '대시보드' }, { id: 'missions', title: '워게임 미션' }, { id: 'guide', title: '시큐어코딩 가이드' }, { id: 'report', title: '학습 리포트' }, { id: 'ranking', title: '랭킹' }, { id: 'notices', title: '학습 게시판' }];
+const KIND_LABEL = { attack: '공격', defense: '방어 검증', submit: 'FLAG 제출' } as const;
+const pct = (part: number, whole: number) => whole ? `${Math.round(part / whole * 100)}%` : '—';
 const formatWhen = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 
 export default function Playground({ user, missions, missionError }: { user: { name: string; id: string; isAdmin?: boolean } | null; missions: PublicMission[]; missionError?: string | null }) {
@@ -34,6 +39,10 @@ export default function Playground({ user, missions, missionError }: { user: { n
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<Notice | null>(null);
+  const [attempts, setAttempts] = useState<Attempt[] | null>(null);
+  const [board, setBoard] = useState<{ ranking: RankingRow[]; stats: MissionStat[] } | null>(null);
+  const [boardError, setBoardError] = useState('');
+  const [boardTick, setBoardTick] = useState(0);
   const activeLab = missions.find(lab => lab.id === selected);
   const progress = Math.round(completed.length / missions.length * 100);
   useEffect(() => {
@@ -59,6 +68,21 @@ export default function Playground({ user, missions, missionError }: { user: { n
     if (tab !== 'notices') return;
     fetch('/api/notices').then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error); setNotices(data.notices); if (!data.configured) setNoticeError('게시판 작성·저장은 MongoDB와 인증 설정 후 사용할 수 있습니다.'); }).catch(() => setNoticeError('게시글을 불러오지 못했습니다.'));
   }, [tab]);
+  // The learner's own attempt history (MongoDB attempt log) for the report.
+  useEffect(() => {
+    if (tab !== 'report') return;
+    let cancelled = false;
+    fetch('/api/wargame/logs').then(async response => { const data = await response.json(); if (!cancelled) setAttempts(response.ok ? data.logs : []); }).catch(() => { if (!cancelled) setAttempts([]); });
+    return () => { cancelled = true; };
+  }, [tab]);
+  // Leaderboard and mission statistics (MongoDB aggregation).
+  useEffect(() => {
+    if (tab !== 'ranking') return;
+    let cancelled = false;
+    fetch('/api/ranking').then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error); if (!cancelled) { setBoard(data); setBoardError(''); } })
+      .catch(error => { if (!cancelled) setBoardError(error instanceof Error && error.message ? error.message : '랭킹을 불러오지 못했습니다.'); });
+    return () => { cancelled = true; };
+  }, [tab, boardTick]);
   function navigate(next: Tab) { setTab(next); setSelected(null); setMessage(''); window.scrollTo({ top: 0 }); }
   function openCategory(id: string) { navigate('missions'); setCategoryFilter(id); setSearch(''); setLevel('전체'); }
   function openLab(id: string) { setSelected(id); setTab('missions'); setMessage(''); window.scrollTo({ top: 0 }); }
@@ -176,7 +200,7 @@ export default function Playground({ user, missions, missionError }: { user: { n
         </>}
 
         {tab === 'missions' && !activeLab && <>
-          <PageHeader eyebrow="OWASP Top 10:2025 · 12 missions" title="워게임 미션" description={`취약점의 원리를 읽고, 공격으로 FLAG를 찾고, 직접 고른 방어로 공격을 막아 보세요. 최대 ${maxScore}점 (보너스 포함).`} />
+          <PageHeader eyebrow={`OWASP Top 10:2025 · ${missions.length} missions`} title="워게임 미션" description={`취약점의 원리를 읽고, 공격으로 FLAG를 찾고, 직접 고른 방어로 공격을 막아 보세요. 최대 ${maxScore}점 (보너스 포함).`} />
           <div className="toolbar">
             <div className="segmented" role="group" aria-label="난이도">{['전체', '입문', '중급'].map(value => <button aria-pressed={value === level} onClick={() => setLevel(value)} key={value}>{value}</button>)}</div>
             <select aria-label="OWASP 분류 선택" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="전체">전체 분류</option>{owaspCategories.map(c => <option key={c.id} value={c.id}>{c.id} · {c.ko}</option>)}</select>
@@ -192,13 +216,13 @@ export default function Playground({ user, missions, missionError }: { user: { n
             </section>;
           })}
           {!filtered.length && <p className="empty">조건에 맞는 미션이 없습니다. 필터나 검색어를 바꿔 보세요.</p>}
-          <p className="note">학습 범위: OWASP Top 10:2025의 10개 분류를 모두 다룹니다. A01은 접근 제어·CSRF, A05는 SQL Injection·XSS를 포함해 12개 대표 시나리오로 구성했으며, 각 분류의 모든 취약점 변형을 구현한 것은 아닙니다.</p>
+          <p className="note">학습 범위: OWASP Top 10:2025의 10개 분류를 모두 다룹니다. A01은 접근 제어·CSRF, A05는 SQL Injection·NoSQL Injection·XSS를 포함해 {missions.length}개 대표 시나리오로 구성했으며, 각 분류의 모든 취약점 변형을 구현한 것은 아닙니다. SQL·NoSQL Injection과 XSS는 가짜 데이터가 든 일회용 실습 환경에서 공격이 실제로 실행됩니다.</p>
         </>}
 
         {tab === 'missions' && activeLab && <MissionDetail key={activeLab.id} lab={activeLab} signedIn={Boolean(user)} record={records[activeLab.id]} done={completed.includes(activeLab.id)} nextLab={nextMissionAfter(activeLab.id, completed, missions)} onBack={() => setSelected(null)} onOpen={openLab} onRecord={updateRecord} onCompleted={markCompleted} />}
 
         {tab === 'guide' && <>
-          <PageHeader eyebrow="Secure coding handbook" title="시큐어코딩 가이드" description="OWASP Top 10:2025의 10개 분류와 12개 대표 시나리오의 발생 원인과 방어 코드를 정리했습니다." />
+          <PageHeader eyebrow="Secure coding handbook" title="시큐어코딩 가이드" description={`OWASP Top 10:2025의 10개 분류와 ${missions.length}개 대표 시나리오의 발생 원인과 방어 코드를 정리했습니다.`} />
           <div className="guide-list">{missions.map(lab => <section className="guide-row" key={lab.id}>
             <button className="guide-toggle" aria-expanded={expanded === lab.id} onClick={() => setExpanded(expanded === lab.id ? null : lab.id)}><span className="code">{lab.categoryId}:2025</span><span><strong>{lab.title}</strong><small>{lab.ko}</small></span><span className="sign" aria-hidden="true">{expanded === lab.id ? '−' : '+'}</span></button>
             {expanded === lab.id && <div className="guide-body"><div><h3>발생 원인</h3><p>{lab.cause}</p></div><div><h3>시큐어코딩 원칙</h3><p>{lab.defense}</p></div><div className="span"><pre className="code"><code>{lab.secure}</code></pre></div><div className="span"><button className="btn btn-secondary btn-sm" onClick={() => openLab(lab.id)}>이 미션 풀어보기 →</button></div></div>}
@@ -241,7 +265,53 @@ export default function Playground({ user, missions, missionError }: { user: { n
               <div><h3>{lab.title} <small className="fine">· {lab.ko}</small></h3><p><b>원인</b>{lab.cause}</p><p><b>방어</b>{lab.defense}</p></div>
             </div>) : <p className="empty">완료한 미션이 생기면 취약점별 원인과 방어 방법이 여기에 정리됩니다.</p>}
           </section>
+
+          <section className="report-section" aria-labelledby="r4"><h2 id="r4"><span className="mono">04</span>최근 시도 기록</h2>
+            <p className="fine">공격 실행, 방어 검증, FLAG 제출이 서버의 시도 로그(MongoDB)에 남습니다. 최근 20건만 보여 주며 30일 뒤 자동으로 삭제됩니다. {user ? '이 계정의 기록입니다.' : '이 브라우저(게스트)의 기록입니다.'}</p>
+            {attempts === null ? <p className="empty">불러오는 중…</p> : attempts.length ? <div className="table-wrap"><table className="data-table">
+              <thead><tr><th scope="col">시각</th><th scope="col">미션</th><th scope="col">종류</th><th scope="col">결과</th><th scope="col">입력</th></tr></thead>
+              <tbody>{attempts.map((a, i) => <tr key={i}>
+                <td className="mono">{formatWhen(a.createdAt)}</td>
+                <td>{missions.find(m => m.id === a.missionId)?.title ?? a.missionId}</td>
+                <td><span className="log-kind">{KIND_LABEL[a.kind]}</span></td>
+                <td><StatusTag state={a.success ? 'done' : 'idle'}>{a.success ? '성공' : '실패'}</StatusTag></td>
+                <td><code className="mono">{a.kind === 'submit' ? '(FLAG는 기록하지 않음)' : a.input}</code></td>
+              </tr>)}</tbody>
+            </table></div> : <p className="empty">아직 시도 기록이 없습니다.</p>}
+          </section>
         </article>}
+
+        {tab === 'ranking' && <>
+          <PageHeader eyebrow="Leaderboard · MongoDB aggregation" title="랭킹" description="로그인한 학습자의 미션별 최고 점수를 합산한 순위입니다. 이름 일부는 가려서 표시하고, 게스트 기록은 순위에 들어가지 않습니다." actions={<button className="btn btn-secondary" onClick={() => setBoardTick(t => t + 1)}>새로고침</button>} />
+          {boardError && <p className="form-error" role="alert">{boardError}</p>}
+          {!board && !boardError && <p className="empty">불러오는 중…</p>}
+          {board && <div className="dash-grid">
+            <section aria-labelledby="rank-title">
+              <SectionHeader id="rank-title" title="점수 순위" meta="상위 10명 · 30초마다 갱신" />
+              {board.ranking.length ? <div className="table-wrap"><table className="data-table">
+                <thead><tr><th scope="col">순위</th><th scope="col">이름</th><th scope="col" className="right">총점</th><th scope="col" className="right">해결 미션</th></tr></thead>
+                <tbody>{board.ranking.map(r => <tr key={r.rank} className={r.me ? 'rank-me' : undefined}>
+                  <td className="num">{r.rank}</td><td>{r.name}{r.me && <small>나</small>}</td><td className="right mono">{r.score}</td><td className="right mono">{r.solved}/{missions.length}</td>
+                </tr>)}</tbody>
+              </table></div> : <p className="empty">아직 순위에 오른 학습자가 없습니다. 로그인한 뒤 FLAG를 제출하면 순위에 올라갑니다.</p>}
+              {!user && <p className="fine"><Link className="link-btn" href="/login">로그인</Link>하면 내 점수도 순위에 올라갑니다.</p>}
+            </section>
+            <section aria-labelledby="stat-title">
+              <SectionHeader id="stat-title" title="미션별 통계" meta="최근 30일 · 게스트 포함" />
+              <div className="table-wrap"><table className="data-table">
+                <thead><tr><th scope="col">미션</th><th scope="col" className="right">도전</th><th scope="col" className="right">공격 성공률</th><th scope="col" className="right">방어 통과율</th><th scope="col" className="right">해결</th></tr></thead>
+                <tbody>{missions.map(lab => { const st = board.stats.find(x => x.missionId === lab.id); return <tr key={lab.id}>
+                  <td><button className="row-link" onClick={() => openLab(lab.id)}>{lab.title}</button><small>{lab.level}</small></td>
+                  <td className="right mono">{st?.players ?? 0}명</td>
+                  <td className="right mono">{pct(st?.attackSuccess ?? 0, st?.attacks ?? 0)}</td>
+                  <td className="right mono">{pct(st?.defenseSuccess ?? 0, st?.defenses ?? 0)}</td>
+                  <td className="right mono">{st?.solvers ?? 0}명</td>
+                </tr>; })}</tbody>
+              </table></div>
+              <p className="fine">도전: 공격·방어·제출을 한 번이라도 시도한 사람 수 · 공격 성공률: 공격 실행 중 성공한 비율 · 해결: FLAG를 맞힌 사람 수</p>
+            </section>
+          </div>}
+        </>}
 
         {tab === 'notices' && <>
           <PageHeader eyebrow="Learn together" title="학습 게시판" description="실습하며 발견한 내용과 학습 노트를 팀원들과 나누세요." />

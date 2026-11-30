@@ -4,6 +4,7 @@
 // no rule, attack sample, hints or flag). Each user gets their own random FLAG.
 import { useEffect, useState } from 'react';
 import type { DefenseReport, PublicMission, Simulation } from '@/lib/mission-engine';
+import type { SandboxRun } from '@/lib/sandbox';
 import { resolveGuided, type Lesson } from '@/lib/lessons';
 import { emptyRecord, MAX_HINTS, type MissionRecord, type ScoreBreakdown } from '@/lib/wargame';
 import type { TagState } from '@/components/ui';
@@ -11,7 +12,8 @@ import { GuidedMission } from '@/components/mission/GuidedMission';
 
 export type Lab = PublicMission;
 export type Mode = 'attack' | 'defense';
-export type Run = { input: string; result: Simulation; offline: boolean };
+/** `sandbox`: what the server really executed for sql/nosql missions (null otherwise). */
+export type Run = { input: string; result: Simulation; offline: boolean; sandbox?: SandboxRun | null };
 export type ClearInfo = { score: number; hintsUsed: number; wrongSubmissions: number; best: number; previousBest: number; breakdown: ScoreBreakdown | null };
 /** The attack example and its explanation, revealed by the server at hint level 3. */
 export type RevealedSample = { value: string; note: string | null };
@@ -41,7 +43,7 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
   const [lastAttack, setLastAttack] = useState<Run | null>(null);
   const [attackRun, setAttackRun] = useState<Run | null>(null); // last successful attack
   const [history, setHistory] = useState<Run[]>([]); // this session's attack attempts, newest first
-  const [defense, setDefense] = useState<{ measures: string[]; report: DefenseReport; tries: number } | null>(null);
+  const [defense, setDefense] = useState<{ measures: string[]; report: DefenseReport; tries: number; patched: SandboxRun | null } | null>(null);
   const [evidence, setEvidence] = useState<string | null>(null);
   const [attempts, setAttempts] = useState({ attack: current.attackVerified, defense: current.defenseVerified });
   const [hints, setHints] = useState<string[]>([]);
@@ -70,10 +72,10 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
     if (!value.trim() || busy) return false;
     setBusy('run'); setHintError('');
     try {
-      const r = await post<{ result: Simulation; evidence: string | null; attackSucceeded: boolean; verified: { attack: boolean; defense: boolean } }>('/api/wargame/simulate', { missionId: lab.id, input: value });
+      const r = await post<{ result: Simulation; evidence: string | null; sandbox?: SandboxRun | null; attackSucceeded: boolean; verified: { attack: boolean; defense: boolean } }>('/api/wargame/simulate', { missionId: lab.id, input: value });
       if (!r.ok) throw new Error(r.data.error);
       const { result, evidence: leaked, attackSucceeded, verified } = r.data;
-      const runInfo = { input: value, result, offline: false };
+      const runInfo: Run = { input: value, result, offline: false, sandbox: r.data.sandbox ?? null };
       setLastAttack(runInfo);
       setHistory(h => [runInfo, ...h].slice(0, 8));
       if (attackSucceeded) setAttackRun(runInfo);
@@ -93,9 +95,9 @@ export function MissionDetail({ lab, signedIn, record, done, nextLab, onBack, on
     if (!attackRun || busy) return;
     setBusy('run'); setHintError('');
     try {
-      const r = await post<{ report: DefenseReport; stats: Pick<MissionRecord, 'defenseTries' | 'defenseFirstTry' | 'defenseDepth'>; verified: { attack: boolean; defense: boolean } }>('/api/wargame/defend', { missionId: lab.id, input: attackRun.input, measures });
+      const r = await post<{ report: DefenseReport; patched?: SandboxRun | null; stats: Pick<MissionRecord, 'defenseTries' | 'defenseFirstTry' | 'defenseDepth'>; verified: { attack: boolean; defense: boolean } }>('/api/wargame/defend', { missionId: lab.id, input: attackRun.input, measures });
       if (!r.ok) throw new Error(r.data.error);
-      setDefense(d => ({ measures, report: r.data.report, tries: (d?.tries ?? 0) + 1 }));
+      setDefense(d => ({ measures, report: r.data.report, tries: (d?.tries ?? 0) + 1, patched: r.data.patched ?? null }));
       setAttempts(r.data.verified);
       update({ attackVerified: r.data.verified.attack, defenseVerified: r.data.verified.defense, ...r.data.stats });
     } catch (error) { setHintError(error instanceof Error && error.message ? error.message : '서버에 연결하지 못했습니다. 잠시 후 다시 실행하세요.'); }
