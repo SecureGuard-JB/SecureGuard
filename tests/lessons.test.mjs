@@ -48,10 +48,12 @@ test('thresholds and fixed values quoted in lessons match the rules', () => {
   assert.equal(simulate('auth', 'a'.repeat(11), false).attacked, true);
   assert.equal(simulate('auth', 'a'.repeat(12), false).attacked, false);
   assert.ok(lessons.auth.defense.check.includes('12자'));
-  assert.equal(simulate('csrf', 'secureguard-valid-token', true).attacked, false);
-  assert.ok(lessons.csrf.concept.more.includes('secureguard-valid-token'));
+  // csrf: the attacker page must post to the real site's email endpoint
+  assert.equal(simulate('csrf', labs.find(l => l.id === 'csrf').normal, false).attacked, false);
+  assert.ok(lessons.csrf.concept.more.includes('SameSite=None') && lessons.csrf.concept.more.includes('/account/email'));
   assert.equal(simulate('config', '/debug/anything', false).attacked, true);
-  assert.ok(lessons.config.concept.more.includes('/debug로 시작'));
+  // config: the lesson explains URL normalization, which the real router applies
+  assert.ok(lessons.config.concept.more.includes('/static/../debug/env → /debug/env'));
   for (const [id, bad] of [['exceptions', 'slow']]) {
     assert.equal(simulate(id, bad, false).title, '시나리오 입력을 확인하세요');
     assert.ok(lessons[id].concept.more.includes('판정하지 않'), `${id} should say other values are not judged`);
@@ -151,8 +153,8 @@ test('judging rules described in guided content match simulate()', () => {
   // xss: listed tags, on…= attributes, javascript:, case-insensitive
   assert.ok(attacked('xss', '<SCRIPT>') && attacked('xss', '<iframe') && attacked('xss', 'x onerror=1') && attacked('xss', 'JavaScript:1'));
   assert.ok(!attacked('xss', '<b>bold</b>'));
-  // csrf: exact match including whitespace
-  assert.ok(!attacked('csrf', 'secureguard-valid-token') && attacked('csrf', ' secureguard-valid-token'));
+  // csrf: a form whose action is the site's email endpoint (case-insensitive)
+  assert.ok(attacked('csrf', '<FORM ACTION="https://secureguard.example/account/email">') && !attacked('csrf', '<form action="/account/email">'));
   // config: startsWith /debug, /health normal, other paths not found
   assert.ok(attacked('config', '/debugX') && !attacked('config', '/health') && simulate('config', '/x', false).output.includes('찾을 수 없'));
   // supply: trimmed exact name

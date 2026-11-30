@@ -10,7 +10,7 @@ const mission = id => seedMissions.find(m => m.missionId === id);
 
 test('every seed mission with a sandbox really behaves as described (sample, normal, variant)', async () => {
   const withSandbox = seedMissions.filter(m => m.sandbox);
-  assert.deepEqual(withSandbox.map(m => m.missionId).sort(), ['access', 'auth', 'crypto', 'design', 'exceptions', 'injection', 'integrity', 'nosql', 'xss']);
+  assert.equal(withSandbox.length, seedMissions.length, 'every mission now runs for real');
   for (const m of withSandbox) {
     const { errors, mission: clean } = validateMission(m);
     assert.deepEqual(errors, [], m.missionId);
@@ -251,4 +251,66 @@ test('html patch rendering: escaping removes markup, raw input keeps it', async 
   assert.equal(renderHtmlPatch('<p title="{input}">x</p>', '" onmouseover="alert(1)').unsafe, true, 'attribute breakout counts');
   assert.equal(renderHtmlPatch('<p>{stripScriptTags(input)}</p>', '<script>alert(1)</script>').unsafe, false);
   assert.equal(renderHtmlPatch('<p>static</p>', p).usesInput, false);
+});
+
+/* ---------- the last four missions ---------- */
+test('csrf: the victim browser really submits the attacker page; SameSite, token and Origin stop it', async () => {
+  const { runCsrf } = await import('../lib/sandbox.ts');
+  const sb = mission('csrf').sandbox;
+  const page = mission('csrf').sample;
+  const run = (html, secure = false) => runCsrf(sb, html, secure);
+  assert.equal(run(page).success, true);
+  assert.match(run(page).rows[0].쿠키, /첨부됨/);
+  assert.equal(run(page.replace('POST', 'GET')).success, false, 'GET is not allowed');
+  assert.match(run(page.replace('POST', 'GET')).rows[0].서버응답, /405/);
+  assert.equal(run(page.replace('https://secureguard.example', '')).success, false, 'a relative action goes to the attacker site');
+  assert.equal(run(page.replace(/<script>[\s\S]*<\/script>/, '')).success, false, 'no auto-submit and no button → never sent');
+  assert.equal(run('<img src="https://secureguard.example/account/email?email=x@evil.example">').success, false);
+  const safe = run(page, true);
+  assert.equal(safe.success, false);
+  assert.match(safe.rows[0].서버응답, /403.*CSRF 토큰 불일치/);
+});
+
+test('supply: npm install resolves real names in a fake registry; the patched build checks allowlist + sha256 lock', async () => {
+  const { runRegistry } = await import('../lib/sandbox.ts');
+  const { sandboxTools } = await import('../lib/sandbox-check.ts');
+  const sb = mission('supply').sandbox;
+  const run = (name, secure = false) => runRegistry(sandboxTools, sb, name, secure);
+  for (const name of ['securegaurd-utils', 'secureguard-util', 'secure-guard-utils', 'secureguard-utils-pro']) assert.equal(run(name).success, true, name);
+  assert.equal(run('secureguard-utilz').success, false, 'not in the registry → 404');
+  assert.match(run('secureguard-utilz').rows[0].결과, /404/);
+  assert.equal(run('left-pad').success, false, 'unreviewed but not malicious');
+  assert.equal(run('secureguard-utils', true).rejected, false, 'approved and lock hash matches');
+  assert.equal(run('left-pad', true).rejected, true);
+  const tampered = { ...sb, packages: sb.packages.map(p => p.name === 'secureguard-utils' ? { ...p, postinstall: 'curl evil' } : p) };
+  assert.equal(runRegistry(sandboxTools, tampered, 'secureguard-utils', true).rejected, true, 'changed contents fail the lock hash');
+});
+
+test('config: the fake router normalizes URLs, leaks debug routes and stack traces, and the patched one does not', async () => {
+  const { runRouter } = await import('../lib/sandbox.ts');
+  const sb = mission('config').sandbox;
+  const run = (path, secure = false) => runRouter(sb, path, secure);
+  assert.match(run('/robots.txt').rows[0].응답, /Disallow: \/debug\//);
+  assert.equal(run('/static/../debug/env').success, true, 'path traversal is normalized to /debug/env');
+  assert.equal(run('/%2e%2e/debug/routes').success, true);
+  assert.equal(run('/debug/anything').success, true, 'debug console prefix');
+  assert.equal(run('/api/orders/abc').success, true, 'stack trace leak');
+  assert.equal(run('/api/orders/42').success, false);
+  assert.equal(run('/DEBUG/config').success, false, 'routes are case-sensitive');
+  for (const p of ['/debug/config', '/static/../debug/env', '/api/orders/abc']) assert.equal(run(p, true).success, false, p);
+  assert.doesNotMatch(run('/api/orders/abc', true).rows[0].응답, /mysql|orders\.js/);
+});
+
+test('logging: a real brute-force run goes unnoticed; the sliding-window detector alerts and locks', async () => {
+  const { runAuthLog } = await import('../lib/sandbox.ts');
+  const sb = mission('logging').sandbox;
+  const quiet = runAuthLog(sb, '8', false);
+  assert.equal(quiet.success, true);
+  assert.match(quiet.summary, /7번째 시도/);
+  assert.equal(runAuthLog(sb, '4', false).success, false);
+  const watched = runAuthLog(sb, '8', true);
+  assert.equal(watched.success, false);
+  assert.ok(watched.rows.some(r => r.이벤트.startsWith('ALERT')));
+  assert.match(watched.summary, /계정은 안전/);
+  assert.equal(watched.rows.filter(r => r.이벤트.startsWith('login_failed')).length, 5);
 });

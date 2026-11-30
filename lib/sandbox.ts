@@ -265,9 +265,9 @@ export type HmacSandbox = { kind: 'hmac'; endpoint: string; original: string; ke
 export type RaceSandbox = { kind: 'race'; coupon: string; maxRequests: number; delayMs: number };
 export type TransportSandbox = { kind: 'transport'; host: string; body: string; encrypted: string[] };
 export type FailOpenSandbox = { kind: 'failopen'; resource: string; timeoutMs: number };
-export type LiveSandbox = PasswordSandbox | HmacSandbox | RaceSandbox | TransportSandbox | FailOpenSandbox;
+export type LiveSandbox = PasswordSandbox | HmacSandbox | RaceSandbox | TransportSandbox | FailOpenSandbox | CsrfSandbox | RegistrySandbox | RouterSandbox | AuthLogSandbox;
 /** Kinds the server runs with SandboxTools (the browser never needs their data). */
-export const SERVER_KINDS = ['password', 'hmac', 'transport', 'failopen'] as const;
+export const SERVER_KINDS = ['password', 'hmac', 'transport', 'failopen', 'csrf', 'registry', 'router', 'authlog'] as const;
 
 const result = (mode: 'vulnerable' | 'secure', query: string, extra: Partial<SandboxRun> & { summary: string }): SandboxRun =>
   ({ mode, query, rows: [], error: null, rejected: false, success: false, ...extra });
@@ -432,6 +432,10 @@ export async function runLive(tools: SandboxTools, sb: LiveSandbox, input: strin
     case 'race': return runRace(sb, input, secure);
     case 'transport': return runTransport(tools, sb, input, secure);
     case 'failopen': return runFailOpen(sb, input, secure);
+    case 'csrf': return runCsrf(sb, input, secure);
+    case 'registry': return runRegistry(tools, sb, input, secure);
+    case 'router': return runRouter(sb, input, secure);
+    case 'authlog': return runAuthLog(sb, input, secure);
   }
 }
 export function liveShapeErrors(sb: Record<string, unknown>): string[] | null {
@@ -456,6 +460,23 @@ export function liveShapeErrors(sb: Record<string, unknown>): string[] | null {
   } else if (sb.kind === 'failopen') {
     if (!s(sb.resource, 100)) e.push('sandbox.resource가 필요합니다.');
     if (!int(sb.timeoutMs, 10, 2000)) e.push('sandbox.timeoutMs는 10~2000 정수여야 합니다.');
+  } else if (sb.kind === 'csrf') {
+    for (const k of ['site', 'attackerOrigin']) { try { if (new URL(String(sb[k])).origin !== sb[k]) e.push(`sandbox.${k}는 https://host 형식이어야 합니다.`); } catch { e.push(`sandbox.${k}는 https://host 형식이어야 합니다.`); } }
+    if (!s(sb.path, 100) || !String(sb.path).startsWith('/')) e.push('sandbox.path는 /로 시작해야 합니다.');
+    if (!s(sb.victimEmail, 100) || !s(sb.sessionToken, 100)) e.push('sandbox.victimEmail과 sessionToken이 필요합니다.');
+  } else if (sb.kind === 'registry') {
+    const pk = sb.packages;
+    if (!Array.isArray(pk) || !pk.length || pk.length > 30 || !pk.every(p => !!p && typeof p === 'object' && s((p as RegistryPackage).name, 60) && s((p as RegistryPackage).publisher, 60) && s((p as RegistryPackage).version, 20) && s((p as RegistryPackage).postinstall, 200) && typeof (p as RegistryPackage).malicious === 'boolean' && typeof (p as RegistryPackage).downloads === 'number')) e.push('sandbox.packages는 { name, publisher, version, downloads, postinstall, malicious } 1~30개여야 합니다.');
+    if (!Array.isArray(sb.approved) || !sb.approved.length || !sb.approved.every(a => typeof a === 'string')) e.push('sandbox.approved는 승인된 패키지 이름 배열이어야 합니다.');
+    if (!sb.lock || typeof sb.lock !== 'object' || !Object.values(sb.lock).every(v => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v))) e.push('sandbox.lock은 { 이름: sha256 hex } 객체여야 합니다.');
+  } else if (sb.kind === 'router') {
+    if (!s(sb.host, 100) || !s(sb.crashPrefix, 60) || !s(sb.stack, 600)) e.push('sandbox.host, crashPrefix, stack이 필요합니다.');
+    const rs = sb.routes;
+    if (!Array.isArray(rs) || !rs.length || rs.length > 30 || !rs.every(r => !!r && typeof r === 'object' && s((r as RouterRoute).path, 100) && int((r as RouterRoute).status, 100, 599) && s((r as RouterRoute).body, 400))) e.push('sandbox.routes는 { path, status, body, debug?, leaks?, prefix? } 1~30개여야 합니다.');
+  } else if (sb.kind === 'authlog') {
+    if (!s(sb.account, 40) || !s(sb.password, 40)) e.push('sandbox.account와 password가 필요합니다.');
+    if (!Array.isArray(sb.guesses) || !sb.guesses.length || sb.guesses.length > 100 || !sb.guesses.every(g => typeof g === 'string')) e.push('sandbox.guesses는 1~100개 문자열 배열이어야 합니다.');
+    if (!int(sb.threshold, 2, 100) || !int(sb.windowSec, 10, 3600)) e.push('sandbox.threshold(2~100)와 windowSec(10~3600)이 필요합니다.');
   } else return null;
   return e;
 }
@@ -528,4 +549,162 @@ export function runHtmlPatch(sb: HtmlSandbox, code: string, input: string): Sand
   if (!r.usesInput) return { ...base, error: `${PATCH_ERROR}댓글이 들어갈 자리({input}, {escapeHtml(input)}, {stripScriptTags(input)})가 없습니다.`, success: false, summary: '실행하지 않았습니다.' };
   return { ...base, query: r.html, error: null, success: r.unsafe,
     summary: r.unsafe ? '입력의 <, >, 따옴표가 그대로 HTML에 들어가 태그나 속성을 만들 수 있습니다. 스크립트가 실행될 수 있습니다.' : '입력의 특수문자가 글자로 바뀌어 태그가 만들어지지 않습니다.' };
+}
+
+// ---------------------------------------------------------------------------
+// The last four missions also run for real (fake data only, server side):
+//   csrf     → the learner writes the attacker's page; the victim's browser (cookie rules) really submits it
+//   registry → npm install against a fake registry; the patched build checks an allowlist + lockfile hash
+//   router   → a fake app router with real URL normalization, debug routes and error pages
+//   authlog  → a real brute-force run against a fake login, with or without audit log + sliding-window alert
+// ---------------------------------------------------------------------------
+export type CsrfSandbox = { kind: 'csrf'; site: string; path: string; attackerOrigin: string; victimEmail: string; sessionToken: string };
+export type RegistryPackage = { name: string; publisher: string; version: string; downloads: number; postinstall: string; malicious: boolean };
+export type RegistrySandbox = { kind: 'registry'; packages: RegistryPackage[]; approved: string[]; lock: Record<string, string> };
+export type RouterRoute = { path: string; status: number; body: string; debug?: boolean; leaks?: boolean; prefix?: boolean };
+export type RouterSandbox = { kind: 'router'; host: string; routes: RouterRoute[]; crashPrefix: string; stack: string };
+export type AuthLogSandbox = { kind: 'authlog'; account: string; password: string; guesses: string[]; threshold: number; windowSec: number };
+
+/* ---------- csrf: parse the attacker page, apply cookie rules, hit the fake server ---------- */
+const attr = (attrs: string, name: string) => {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrs);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
+};
+export function runCsrf(sb: CsrfSandbox, html: string, secure: boolean): SandboxRun {
+  const mode = secure ? 'secure' : 'vulnerable';
+  const head = `피해자: ${sb.site}에 로그인한 상태(세션 쿠키 SameSite=${secure ? 'Lax' : 'None'})로 ${sb.attackerOrigin}/page 를 엽니다.`;
+  if (html.length > 1200) return result(mode, head, { error: '1200자 이하로 입력하세요.', summary: '실행하지 않았습니다.' });
+  type Req = { method: string; url: URL; body: Record<string, string>; how: string };
+  const requests: Req[] = [];
+  const autoSubmit = /<script\b[^>]*>[\s\S]*\.submit\s*\(\s*\)[\s\S]*<\/script>/i.test(html);
+  for (const f of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    let url: URL;
+    try { url = new URL(attr(f[1], 'action') ?? '', `${sb.attackerOrigin}/page`); } catch { continue; }
+    const body: Record<string, string> = {};
+    for (const i of f[2].matchAll(/<input\b([^>]*)>/gi)) { const n = attr(i[1], 'name'); if (n) body[n] = attr(i[1], 'value') ?? ''; }
+    const hasButton = /<(button|input\b[^>]*type\s*=\s*["']?submit)/i.test(f[2]);
+    requests.push({ method: (attr(f[1], 'method') ?? 'GET').toUpperCase(), url, body, how: autoSubmit ? '스크립트가 자동 전송' : hasButton ? '피해자가 버튼 클릭' : '전송되지 않음' });
+  }
+  for (const img of html.matchAll(/<img\b([^>]*)>/gi)) {
+    try { requests.push({ method: 'GET', url: new URL(attr(img[1], 'src') ?? '', `${sb.attackerOrigin}/page`), body: {}, how: '이미지 로딩(자동)' }); } catch { /* ignore */ }
+  }
+  if (!requests.length) return result(mode, head, { error: '<form> 또는 <img> 태그가 없습니다.', summary: '피해자 브라우저가 보낼 요청이 없습니다.' });
+  let changed = ''; let changedHow = '';
+  const rows = requests.slice(0, 5).map(r => {
+    const sent = r.how !== '전송되지 않음';
+    const toSite = r.url.origin === sb.site;
+    // The page lives on the attacker's origin, so every request to the site is cross-site.
+    const cookie = !toSite || !sent ? '해당 없음' : secure ? '첨부 안 됨 (SameSite=Lax: 다른 사이트에서 보낸 POST)' : '첨부됨 (SameSite=None)';
+    let response: string;
+    if (!sent) response = '요청이 전송되지 않음 (자동 전송 스크립트나 버튼이 없음)';
+    else if (!toSite) response = `${r.url.origin} 로 전송됨 → 피해자 계정과 관계없음`;
+    else if (r.url.pathname !== sb.path) response = '404 Not Found';
+    else if (r.method !== 'POST') response = '405 Method Not Allowed (POST만 허용)';
+    else if (secure) {
+      const reasons = ['세션 쿠키 없음', r.body.csrf_token !== sb.sessionToken ? 'CSRF 토큰 불일치' : '', `Origin ${sb.attackerOrigin} 불허`].filter(Boolean);
+      response = `403 Forbidden — ${reasons.join(', ')}`;
+    } else if (!r.body.email) response = '400 Bad Request — email 필드 없음';
+    else {
+      response = `200 OK — 세션 사용자(student)의 이메일을 ${r.body.email} 로 변경`;
+      if (r.body.email !== sb.victimEmail) { changed = r.body.email; changedHow = r.how; }
+    }
+    return { 전송: r.how, 요청: `${r.method} ${r.url.origin}${r.url.pathname}`, 본문: Object.entries(r.body).map(([k, v]) => `${k}=${v}`).join('&') || '(없음)', 쿠키: cookie, 서버응답: response };
+  });
+  const success = !secure && Boolean(changed);
+  return result(mode, `${head}\n${secure ? '패치된 서버: verifyOrigin + verifyCsrf(session, token)' : '취약한 서버: if (session) updateEmail(body.email)'}`, { rows, success, rejected: secure && rows.some(r => r.서버응답.startsWith('403')),
+    summary: success ? `${changedHow === '피해자가 버튼 클릭' ? '피해자가 페이지의 버튼을 한 번 누르자' : '피해자가 페이지를 연 것만으로'} 이메일이 ${changed} 로 바뀌었습니다. 비밀번호 재설정으로 계정을 빼앗을 수 있습니다.`
+      : secure ? '위조된 요청이 쿠키·토큰·출처 검사에서 거부되었습니다.' : '피해자 계정의 이메일은 바뀌지 않았습니다. 요청이 어디로, 어떤 방식으로 가는지 확인하세요.' });
+}
+
+/* ---------- registry: npm install against a fake registry ---------- */
+export function runRegistry(tools: SandboxTools, sb: RegistrySandbox, input: string, secure: boolean): SandboxRun {
+  const mode = secure ? 'secure' : 'vulnerable';
+  const name = input.trim();
+  const query = `$ npm install ${name || '?'}\n${secure ? '패치된 빌드: 승인 목록 확인 → 잠금 파일의 무결성 해시(sha256)와 비교 → 설치' : '취약한 빌드: 공개 저장소에서 이름이 일치하는 패키지를 그대로 설치하고 postinstall 실행'}`;
+  if (!/^[a-z0-9@/._-]{1,60}$/.test(name)) return result(mode, query, { error: '패키지 이름(영문 소문자, 숫자, - . _ / @)을 입력하세요.', summary: '설치하지 않았습니다.' });
+  const pkg = sb.packages.find(p => p.name === name);
+  const near = sb.approved.map(a => `${a}와 ${editDistance(name, a)}글자 차이`).join(', ');
+  if (!pkg) return result(mode, query, { rows: [{ 패키지: name, 결과: 'npm ERR! 404 Not Found', 승인목록과의차이: near }], summary: '저장소에 없는 이름이라 설치되지 않았습니다. 공개 저장소에 실제로 올라와 있는 비슷한 이름을 노려 보세요.' });
+  const integrity = tools.sha256(`${pkg.name}@${pkg.version}:${pkg.postinstall}`);
+  const row = { 패키지: `${pkg.name}@${pkg.version}`, 게시자: pkg.publisher, 주간다운로드: pkg.downloads.toLocaleString('ko-KR'), postinstall: pkg.postinstall, 무결성: `sha256-${integrity.slice(0, 16)}…`, 승인목록과의차이: near };
+  if (secure) {
+    if (!sb.approved.includes(pkg.name)) return result(mode, query, { rows: [row], rejected: true, summary: `${pkg.name}는 승인 목록에 없어 설치를 거부했습니다.` });
+    const ok = sb.lock[pkg.name] === integrity;
+    return result(mode, query, { rows: [row], rejected: !ok, summary: ok ? '승인된 패키지이고 잠금 파일의 해시와 일치해 설치했습니다.' : '잠금 파일의 해시와 달라 설치를 거부했습니다 (패키지 내용이 바뀜).' });
+  }
+  return result(mode, query, { rows: [row], success: pkg.malicious,
+    summary: pkg.malicious ? `${pkg.publisher}가 올린 ${pkg.name}이 빌드에 설치되었습니다. 이 패키지의 postinstall(${pkg.postinstall})은 설치 즉시 빌드 서버에서 실행되는 코드입니다. (실습에서는 내용만 보여 주고 실행하지 않습니다)`
+      : sb.approved.includes(pkg.name) ? `팀이 승인한 ${pkg.name}이 정상적으로 설치되었습니다.` : `${pkg.name}이 설치되었습니다. 악성 코드는 없지만 팀이 검토하지 않은 패키지입니다.` });
+}
+
+/* ---------- router: real URL normalization and route matching ---------- */
+export function runRouter(sb: RouterSandbox, input: string, secure: boolean): SandboxRun {
+  const mode = secure ? 'secure' : 'vulnerable';
+  const raw = input.trim();
+  if (!raw.startsWith('/') || raw.length > 200 || /\s/.test(raw)) return result(mode, `GET ${raw}`, { error: '/로 시작하는 경로를 입력하세요 (공백 없이).', summary: '요청하지 않았습니다.' });
+  let url: URL;
+  try { url = new URL(raw, `https://${sb.host}`); } catch { return result(mode, `GET ${raw}`, { error: '올바른 경로가 아닙니다.', summary: '요청하지 않았습니다.' }); }
+  const path = url.pathname;
+  const routes = secure ? sb.routes.filter(r => !r.debug) : sb.routes;
+  const hit = routes.find(r => r.prefix ? path.startsWith(r.path) : path === r.path);
+  const query = `GET ${raw}\n→ 서버가 정규화한 경로: ${path}${url.search}\n${secure ? '운영 설정: 디버그 라우트 미등록, 오류는 일반 메시지만 응답' : '운영 서버에 개발용 설정(DEBUG=true)이 그대로 배포됨'}`;
+  let status = 404; let body = '찾을 수 없습니다.'; let leaks = false; let matched = '(없음)';
+  if (path.startsWith(sb.crashPrefix) && path.length > sb.crashPrefix.length) {
+    matched = `${sb.crashPrefix}:id`;
+    const id = path.slice(sb.crashPrefix.length);
+    if (/^\d+$/.test(id)) { status = 200; body = `주문 #${id}: (가짜 주문 데이터)`; }
+    else { status = 500; leaks = !secure; body = secure ? '요청을 처리할 수 없습니다. (상세 오류는 서버 로그에만 기록)' : `${sb.stack.replaceAll('{id}', id)}`; }
+  } else if (hit) { matched = hit.path + (hit.prefix ? '*' : ''); status = hit.status; body = hit.body; leaks = Boolean(hit.leaks); }
+  const rows = [{ 요청: raw, 정규화된경로: path, 매칭된라우트: matched, 상태: String(status), 응답: body }];
+  const success = !secure && leaks;
+  return result(mode, query, { rows, success, rejected: secure && status >= 400,
+    summary: success ? `로그인 없이 ${status} 응답에 내부 정보가 노출되었습니다 (${matched}).`
+      : status === 404 ? `${path}는 등록된 라우트가 없습니다 (404).` : `${status} 응답: 내부 정보는 없습니다.` });
+}
+
+/* ---------- authlog: brute force vs audit log + sliding-window detection ---------- */
+export function runAuthLog(sb: AuthLogSandbox, input: string, secure: boolean): SandboxRun {
+  const mode = secure ? 'secure' : 'vulnerable';
+  const n = /^\s*\d{1,4}\s*$/.test(input) ? Number(input) : NaN;
+  const query = secure
+    ? `공격자: 1분 동안 ${Number.isNaN(n) ? '?' : n}번 로그인 시도 (계정 ${sb.account})\n패치된 서버: 실패마다 auditLog() → 최근 ${sb.windowSec}초 실패 ${sb.threshold}회 이상이면 경보 + 계정·IP 잠금`
+    : `공격자: 1분 동안 ${Number.isNaN(n) ? '?' : n}번 로그인 시도 (계정 ${sb.account})\n취약한 서버: if (!authenticated) return loginFailed();   // 기록·경보 없음`;
+  if (Number.isNaN(n) || n < 0 || n > 1000) return result(mode, query, { error: '0~1000 사이의 정수를 입력하세요.', summary: '실행하지 않았습니다.' });
+  const start = Date.UTC(2026, 10, 30, 9, 0, 0);
+  const audit: { t: number; ok: boolean }[] = [];
+  let compromisedAt = 0; let alertAt = 0; let refused = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = start + Math.floor((i - 1) * (sb.windowSec * 1000) / Math.max(n, 1));
+    if (alertAt) { refused++; continue; } // locked after the alert (patched server only)
+    const guess = sb.guesses[(i - 1) % sb.guesses.length];
+    const ok = guess === sb.password && !compromisedAt;
+    if (ok) { compromisedAt = i; break; }
+    if (secure) {
+      audit.push({ t, ok: false });
+      const recent = audit.filter(e => !e.ok && t - e.t < sb.windowSec * 1000).length; // sliding window
+      if (recent >= sb.threshold) alertAt = i;
+    }
+  }
+  const fmt = (t: number) => new Date(t).toISOString().slice(11, 19);
+  const rows = secure
+    ? [...audit.slice(0, Math.min(audit.length, sb.threshold)).map((e, i) => ({ 시각: fmt(e.t), 이벤트: `login_failed user=${sb.account} ip=203.0.113.7 (#${i + 1})` })),
+      ...(alertAt ? [{ 시각: fmt(audit[audit.length - 1].t), 이벤트: `ALERT 최근 ${sb.windowSec}초 실패 ${sb.threshold}회 → 보안 담당자 알림, 계정·IP 잠금` }] : []),
+      ...(refused ? [{ 시각: '이후', 이벤트: `잠금으로 거부된 시도 ${refused}회` }] : [])]
+    : [{ 시각: '-', 이벤트: '(감사 로그 없음 — 서버가 아무것도 기록하지 않음)' }, ...(compromisedAt ? [{ 시각: '-', 이벤트: `공격자 메모: ${compromisedAt}번째 시도에서 비밀번호가 맞음` }] : [])];
+  const unnoticed = !secure && n >= sb.threshold;
+  return result(mode, query, { rows, success: unnoticed, rejected: secure && Boolean(alertAt),
+    summary: secure
+      ? (alertAt ? `${alertAt}번째 실패에서 경보가 울리고 계정이 잠겼습니다.${refused ? ` 이후 ${refused}번 시도는 거부되었습니다.` : ''}${compromisedAt ? '' : ' 계정은 안전합니다.'}` : compromisedAt ? `${compromisedAt}번째 시도에서 로그인되었습니다(실패 ${audit.length}회 기록).` : `실패 ${audit.length}회가 기록되었고, 경보 기준(${sb.threshold}회) 미만입니다.`)
+      : unnoticed ? `${compromisedAt ? `${compromisedAt}번째 시도에서 비밀번호가 맞아 계정이 탈취되었고, ` : `${n}번의 대입 시도가 있었지만 `}기록도 경보도 하나도 남지 않았습니다.`
+        : `시도 ${n}번: 경보 기준(${sb.threshold}회) 미만의 평범한 실패입니다.` });
+}
+/** Levenshtein distance (kept local: this module must not import mission-engine.ts). */
+function editDistance(a: string, b: string) {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
 }

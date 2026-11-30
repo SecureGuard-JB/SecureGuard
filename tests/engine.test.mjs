@@ -32,7 +32,7 @@ test('data-driven engine judges exactly like the former hardcoded simulate()', (
   let compared = 0;
   // nosql was added later; design (concurrent requests) and integrity (order JSON) changed their input,
   // so they have no legacy version to compare with.
-  for (const m of missions.filter(x => !['nosql', 'design', 'integrity', 'exceptions'].includes(x.missionId))) { // exceptions now also accepts deny/error/refused
+  for (const m of missions.filter(x => !['nosql', 'design', 'integrity', 'exceptions', 'csrf'].includes(x.missionId))) { // exceptions now also accepts deny/error/refused
     for (const input of [...common, m.sample, m.normal]) {
       for (const defense of [false, true]) {
         const now = evaluate(m.rule, input, defense), old = legacySimulate(m.missionId, input, defense);
@@ -145,7 +145,8 @@ test('outputs and evidence are computed from the learner input', async () => {
   assert.match(evaluate(m('access').rule, '42', false).output, /해당 번호의 문서 없음/);
   assert.match(evaluate(m('auth').rule, '1234', false).output, /4자 · 예상 대입 시간 1초 미만/);
   assert.match(evaluate(m('supply').rule, 'secureguard-util', false).output, /1글자 차이/);
-  assert.match(ev('config', '/debug/env'), /API_KEY/);
+  const { runRouter } = await import('../lib/sandbox.ts');
+  assert.match(runRouter(m('config').sandbox, '/debug/env', false).rows[0].응답, /API_KEY/);
   assert.match(evaluate(m('xss').rule, '<b onclick=x>', true).output, /&lt;b onclick=x&gt;/);
   assert.equal(crackTime('1234'), '1초 미만');
   assert.equal(crackTime('SecureGuard!2026'), '수백만 년 이상');
