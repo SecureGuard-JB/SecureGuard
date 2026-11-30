@@ -11,8 +11,8 @@ import { findMission, json, markVerified, parseJsonBody, sameOrigin, sessionUser
 function judge(mission: MissionData, input: string, run: SandboxRun | null): Simulation {
   const ruled = evaluate(mission.rule, input, false);
   if (!run) return ruled;
-  if (run.success) return { attacked: true, blocked: false, title: '취약한 동작을 재현했습니다', detail: '가짜 데이터가 담긴 일회용 메모리 DB에서 실제로 실행한 결과입니다. 실제 서비스 DB에는 닿지 않습니다.', output: run.summary };
-  return { attacked: false, blocked: false, title: '정상 입력을 처리했습니다', detail: '가짜 데이터가 담긴 일회용 메모리 DB에서 실제로 실행한 결과입니다.', output: run.error ? `${run.summary} (오류: ${run.error})` : run.summary };
+  if (run.success) return { attacked: true, blocked: false, title: '취약한 동작을 재현했습니다', detail: '가짜 데이터만 있는 일회용 실습 환경에서 실제로 실행한 결과입니다. 실제 서비스 데이터에는 닿지 않습니다.', output: run.summary };
+  return { attacked: false, blocked: false, title: '정상 입력을 처리했습니다', detail: '가짜 데이터만 있는 일회용 실습 환경에서 실제로 실행한 결과입니다.', output: run.error ? `${run.summary} (오류: ${run.error})` : run.summary };
 }
 
 // Attack mode only: judges the input against the vulnerable server with the mission's

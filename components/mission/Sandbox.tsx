@@ -5,7 +5,7 @@
 //   XssFrame        – the victim's page in <iframe sandbox="allow-scripts">: scripts really run,
 //                     but in an opaque origin with no access to this site's cookies or storage
 import { useEffect, useId, useRef, useState } from 'react';
-import { htmlDocument, runNoSql, runSql, type HtmlSandbox, type Sandbox, type SandboxRun, type SqlEngine } from '@/lib/sandbox';
+import { htmlDocument, runNoSql, runRace, runSql, type HtmlSandbox, type NoSqlSandbox, type RaceSandbox, type Sandbox, type SandboxRun, type SqlEngine, type SqlSandbox } from '@/lib/sandbox';
 import { StatusTag } from '@/components/ui';
 
 let browserSql: Promise<SqlEngine> | null = null;
@@ -20,10 +20,10 @@ function loadBrowserSql() {
 export function SandboxResult({ run, title, note }: { run: SandboxRun; title: string; note?: string }) {
   const columns = run.rows.length ? Object.keys(run.rows[0]) : [];
   const state = run.success ? 'danger' : run.rejected ? 'done' : run.error ? 'warn' : 'idle';
-  const label = run.success ? '데이터 유출 (공격 성공)' : run.rejected ? '요청 거부' : run.error ? '실행 오류' : '반환된 데이터 없음';
+  const label = run.success ? '공격 성공' : run.rejected ? '요청 거부' : run.error ? '실행 오류' : '공격 실패';
   return <section className="gm-sbx" aria-label={title}>
     <header className="gm-sbx-head"><h3>{title}</h3><StatusTag state={state}>{label}</StatusTag></header>
-    <p className="gm-label">실제로 실행된 {run.mode === 'secure' ? '안전한 코드' : '쿼리'}</p>
+    <p className="gm-label">실제로 실행된 {run.mode === 'secure' ? '안전한 코드' : '요청과 코드'}</p>
     <pre className="gm-trace mono gm-sbx-query">{run.query}</pre>
     {run.error && <p className="gm-sbx-error mono">{run.error}</p>}
     {run.rows.length > 0 && <div className="table-wrap"><table className="data-table gm-sbx-rows">
@@ -36,7 +36,17 @@ export function SandboxResult({ run, title, note }: { run: SandboxRun; title: st
 }
 
 /** 실습하기: lets the learner try the input on fake data in this browser first (no score, no FLAG). */
+const PREVIEW: Record<string, { what: string; place: string }> = {
+  sql: { what: '가짜 데이터가 든 SQLite', place: 'DB' },
+  nosql: { what: '가짜 문서가 든 컬렉션', place: '컬렉션' },
+  race: { what: '가짜 쿠폰 DB에 동시 요청', place: '쿠폰 DB' },
+};
 export function SandboxPreview({ sandbox, input }: { sandbox: Sandbox; input: string }) {
+  // Server-only kinds (password, hmac, transport, failopen) run only on the server.
+  if (sandbox.kind !== 'html' && !PREVIEW[sandbox.kind]) return null;
+  return <SandboxPreviewInner sandbox={sandbox as SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox} input={input} />;
+}
+function SandboxPreviewInner({ sandbox, input }: { sandbox: SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox; input: string }) {
   const [run, setRun] = useState<{ input: string; result: SandboxRun } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,16 +63,16 @@ export function SandboxPreview({ sandbox, input }: { sandbox: Sandbox; input: st
     if (!input.trim() || busy) return;
     setBusy(true); setError('');
     try {
-      const result = sb.kind === 'sql' ? runSql(await loadBrowserSql(), sb, input, false) : runNoSql(sb, input, false);
+      const result = sb.kind === 'sql' ? runSql(await loadBrowserSql(), sb, input, false) : sb.kind === 'race' ? await runRace(sb, input, false) : runNoSql(sb, input, false);
       setRun({ input, result });
     } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 시뮬레이션 실행’으로 서버에서 실행할 수 있습니다.'); }
     finally { setBusy(false); }
   }
   const stale = run && run.input !== input;
   return <section className="gm-sbx gm-sbx-preview" aria-label="브라우저에서 먼저 실행해 보기">
-    <header className="gm-sbx-head"><h3>브라우저에서 먼저 실행해 보기 <span className="gm-small">{sandbox.kind === 'sql' ? '가짜 계정 3개가 든 SQLite' : '가짜 문서 2개가 든 컬렉션'} · 감점·기록 없음</span></h3>
+    <header className="gm-sbx-head"><h3>브라우저에서 먼저 실행해 보기 <span className="gm-small">{PREVIEW[sandbox.kind].what} · 감점·기록 없음</span></h3>
       <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || busy} onClick={() => { void tryIt(); }}>{busy ? '준비 중…' : '이 입력으로 실행'}</button></header>
-    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {sandbox.kind === 'sql' ? 'DB' : '컬렉션'}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
+    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {run && <div className={stale ? 'gm-sbx-stale' : undefined}>
       {stale && <p className="gm-small">입력이 바뀌었습니다. 다시 실행하면 결과가 갱신됩니다.</p>}

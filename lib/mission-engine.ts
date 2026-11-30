@@ -2,7 +2,7 @@
 // (missions.rule); this module interprets it. No mission-specific code lives here.
 // Imports only ./sandbox.ts (no framework code) so it can run in Route Handlers, the
 // admin validator, the seed script and tests.
-import { runNoSql, sandboxBehaviorErrors, sandboxShapeErrors, type Sandbox } from './sandbox.ts';
+import { publicSandbox, runNoSql, sandboxBehaviorErrors, sandboxShapeErrors, type Sandbox } from './sandbox.ts';
 
 export type Simulation = { attacked: boolean; blocked: boolean; title: string; detail: string; output: string };
 export type RuleResult = 'attack' | 'normal' | 'invalid';
@@ -316,12 +316,13 @@ function shuffledOptions(missionId: string, options: DefenseOption[]) {
 /** Strips every answer-related field (rule, sample, flag prefix, evidence, hints, sample note) before data reaches the browser. */
 export function toPublicMissions(list: MissionData[], categoryTitle: (categoryId: string) => string): PublicMission[] {
   return list.map((m, i) => {
-    const { missionId, sample, rule, flagPrefix, evidence, hints, published, order, lesson, defenseLab, ...rest } = m;
+    const { missionId, sample, rule, flagPrefix, evidence, hints, published, order, lesson, defenseLab, sandbox, ...rest } = m;
     void sample; void rule; void flagPrefix; void evidence; void hints; void published; void order;
     const input = (lesson.input ?? {}) as Record<string, unknown>;
     const publicInput = Object.fromEntries(Object.entries(input).filter(([k]) => k !== 'sample'));
     return { ...rest, id: missionId, number: String(i + 1).padStart(2, '0'), tag: `${m.categoryId}:2025 · ${categoryTitle(m.categoryId)}`, lesson: { ...lesson, input: publicInput },
-      defenseLab: { prompt: defenseLab.prompt, options: shuffledOptions(missionId, defenseLab.options) } };
+      defenseLab: { prompt: defenseLab.prompt, options: shuffledOptions(missionId, defenseLab.options) },
+      ...(sandbox ? { sandbox: publicSandbox(sandbox) as Sandbox } : {}) };
   });
 }
 

@@ -52,10 +52,15 @@ test('thresholds and fixed values quoted in lessons match the rules', () => {
   assert.ok(lessons.csrf.concept.more.includes('secureguard-valid-token'));
   assert.equal(simulate('config', '/debug/anything', false).attacked, true);
   assert.ok(lessons.config.concept.more.includes('/debug로 시작'));
-  for (const [id, bad] of [['design', 'SALE50'], ['integrity', 'maybe'], ['exceptions', 'slow']]) {
+  for (const [id, bad] of [['exceptions', 'slow']]) {
     assert.equal(simulate(id, bad, false).title, '시나리오 입력을 확인하세요');
     assert.ok(lessons[id].concept.more.includes('판정하지 않'), `${id} should say other values are not judged`);
   }
+  // design: request count 1~20, others invalid; integrity: order JSON, others invalid
+  assert.equal(simulate('design', 'SALE50', false).title, '시나리오 입력을 확인하세요');
+  assert.equal(simulate('design', '21', false).title, '시나리오 입력을 확인하세요');
+  assert.ok(labs.find(l => l.id === 'design').field.includes('1~20'));
+  assert.equal(simulate('integrity', 'maybe', false).title, '시나리오 입력을 확인하세요');
 });
 
 test('each comparison quiz has exactly one correct answer and feedback for every option', () => {
@@ -84,16 +89,16 @@ test('access guided content matches simulate(), the server evidence and the lab 
   const lab = labs.find(l => l.id === 'access');
   const g = lessons.access.guided;
   assert.ok(g, 'access must have guided content');
-  // rule: "정확히 1001이면 내 문서, 그 밖의 값은 모두 다른 사람 자원" — exact match, no trimming
-  assert.ok(g.rule.includes('정확히 1001'));
+  // rule: the real lookup has no owner check; success = a document owned by someone else
+  assert.ok(g.rule.includes('소유자') && g.rule.includes('SQLite') && lab.sandbox.successIf.notEquals === 'student');
   assert.equal(simulate('access', '1001', false).attacked, false);
   for (const other of ['1002', '1003', '9999', 'abc', ' 1001', '1001 ']) assert.equal(simulate('access', other, false).attacked, true, `${JSON.stringify(other)} must count as another user's resource`);
   // observe.normal says the response is my own document 1001
   assert.ok(simulate('access', '1001', false).output.includes('내 문서 1001'));
-  // dataNote: evidence is the document the learner requested, looked up in the virtual table
-  assert.ok(evidenceTemplate('access').includes('#{input}') && evidenceTemplate('access').includes('{row.title'));
+  // dataNote: evidence is the real query and the row it returned for the requested number
+  assert.ok(evidenceTemplate('access').includes('/api/documents/{input}') && evidenceTemplate('access').includes('{query}') && evidenceTemplate('access').includes('{rows}'));
   assert.ok(g.observe.dataNote.includes('요청한 번호'));
-  assert.ok(evidenceTemplate('access').includes('owner='), 'observe checklist refers to the owner field');
+  assert.ok(g.observe.success.some(t => t.includes('owner')), 'observe checklist refers to the owner column');
   // defenseObserve quotes the exact defense output
   const defense = simulate('access', '1003', true);
   assert.equal(defense.blocked, true);
@@ -117,13 +122,14 @@ test('every mission has guided content consistent with simulate() and its code',
     for (const text of strings(g)) assert.ok(text.trim().length > 0, `${lab.id} guided text is empty`);
     assert.equal(g.howto.length, 5, `${lab.id} needs one how-to list per step`);
     assert.equal(g.observe.success.length, 3);
-    assert.ok(g.modes.attack.startsWith('보안 검증이 빠진 상황을 가정하고 입력이 어떻게 처리되는지 실습합니다.') || lab.id === 'access');
+    assert.ok(g.modes.attack.startsWith('보안 검증이 빠진') || lab.id === 'access');
     // codeDiff.added is a real line of the secure code and absent from the vulnerable code
     assert.ok(lab.secure.split('\n').includes(g.codeDiff.added), `${lab.id} codeDiff line must be in lab.secure`);
     assert.ok(!lab.vulnerable.includes(g.codeDiff.added.trim()), `${lab.id} codeDiff line must not be in lab.vulnerable`);
     // The attack output quoted in observe.success[1] is what simulate() returns for the sample
     const attackOut = simulate(lab.id, lab.sample, false).output;
-    for (const q of quoted(g.observe.success[1])) {
+    // Real-execution missions describe the executed result instead (checked in sandbox.test.mjs).
+    if (!lab.sandbox) for (const q of quoted(g.observe.success[1])) {
       const expected = q.replace('N회', `${Number(lab.sample)}회`);
       if (q.includes('공격')) continue;
       assert.ok(attackOut.startsWith(expected), `${lab.id}: "${expected}" vs "${attackOut}"`);
@@ -154,9 +160,10 @@ test('judging rules described in guided content match simulate()', () => {
   // crypto: trimmed, case-insensitive https
   assert.ok(!attacked('crypto', ' HTTPS ') && attacked('crypto', 'ftp'));
   // design / integrity / exceptions: two values, case- and whitespace-insensitive, others invalid
-  assert.ok(attacked('design', ' welcome10 ') && !attacked('design', 'first10') && invalid('design', 'SALE'));
-  assert.ok(attacked('integrity', 'TAMPERED') && !attacked('integrity', ' signed') && invalid('integrity', 'x'));
-  assert.ok(attacked('exceptions', ' Timeout') && !attacked('exceptions', 'OK') && invalid('exceptions', 'slow'));
+  // design: 2+ concurrent requests attack, 1 normal; integrity: changed JSON attack, original normal
+  assert.ok(attacked('design', ' 5 ') && !attacked('design', '1') && invalid('design', 'SALE') && invalid('design', '0'));
+  assert.ok(attacked('integrity', '{"item":"book","price":1}') && !attacked('integrity', ' {"item":"book","price":59000}') && invalid('integrity', 'x'));
+  assert.ok(attacked('exceptions', ' Timeout') && attacked('exceptions', 'error') && !attacked('exceptions', 'OK') && !attacked('exceptions', 'deny') && invalid('exceptions', 'slow'));
   // logging: integers 0–1000, >= 5 attack, others invalid
   assert.ok(attacked('logging', '5') && !attacked('logging', '4') && invalid('logging', '1001') && invalid('logging', '2.5'));
 });

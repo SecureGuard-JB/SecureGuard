@@ -10,7 +10,7 @@ const mission = id => seedMissions.find(m => m.missionId === id);
 
 test('every seed mission with a sandbox really behaves as described (sample, normal, variant)', async () => {
   const withSandbox = seedMissions.filter(m => m.sandbox);
-  assert.deepEqual(withSandbox.map(m => m.missionId).sort(), ['injection', 'nosql', 'xss']);
+  assert.deepEqual(withSandbox.map(m => m.missionId).sort(), ['access', 'auth', 'crypto', 'design', 'exceptions', 'injection', 'integrity', 'nosql', 'xss']);
   for (const m of withSandbox) {
     const { errors, mission: clean } = validateMission(m);
     assert.deepEqual(errors, [], m.missionId);
@@ -113,4 +113,98 @@ test('ranking masks names and pipelines have the expected shape', () => {
   // only the masked name, score and counts leave the database (no email)
   assert.ok(!JSON.stringify(ranking).includes('email'));
   assert.ok(missionStatsPipeline()[0].$group.solvers);
+});
+
+/* ---------- missions that now run for real (live kinds) ---------- */
+test('access: a real SQLite lookup without an owner check leaks other users\' documents', async () => {
+  const { runSql } = await import('../lib/sandbox.ts');
+  const SQL = await loadSqlEngine();
+  const sb = mission('access').sandbox;
+  const run = (input, secure = false) => runSql(SQL, sb, input, secure);
+  assert.equal(run('1002').success, true);
+  assert.match(run('1004').summary, /admin/);
+  assert.equal(run('1001').success, false, 'my own document is not an attack');
+  assert.equal(run('42').rows.length, 0);
+  // the id is bound as a value: this is IDOR, not SQL injection
+  assert.equal(run('1002 OR 1=1').rows.length, 0);
+  assert.equal(run('1002', true).success, false);
+  assert.match(run('1002', true).query, /owner = \?/);
+});
+
+test('auth: the server really cracks weak passwords and the policy rejects them', async () => {
+  const { runPassword } = await import('../lib/sandbox.ts');
+  const { sandboxTools } = await import('../lib/sandbox-check.ts');
+  const sb = mission('auth').sandbox;
+  const weak = runPassword(sandboxTools, sb, '1234', false);
+  assert.equal(weak.success, true);
+  assert.match(weak.summary, /번째 시도/);
+  assert.equal(runPassword(sandboxTools, sb, 'Summer2025', false).success, true, 'dictionary word + year');
+  assert.equal(runPassword(sandboxTools, sb, 'zq', false).success, true, 'short lowercase');
+  assert.equal(runPassword(sandboxTools, sb, 'SecureGuard!2026', false).success, false);
+  assert.equal(runPassword(sandboxTools, sb, '1234', true).rejected, true);
+  assert.equal(runPassword(sandboxTools, sb, 'password123456', true).rejected, true, 'long but common');
+  assert.equal(runPassword(sandboxTools, sb, 'SecureGuard!2026', true).rejected, false);
+  assert.ok(!JSON.stringify(weak).includes(sandboxTools.sha256('1234')), 'the full hash is never shown');
+});
+
+test('integrity: edited orders are processed without a signature check; real HMAC rejects them', async () => {
+  const { runHmac } = await import('../lib/sandbox.ts');
+  const { sandboxTools } = await import('../lib/sandbox-check.ts');
+  const sb = mission('integrity').sandbox;
+  const run = (input, secure = false) => runHmac(sandboxTools, sb, input, secure);
+  const tampered = run('{"item":"book","price":100}');
+  assert.equal(tampered.success, true);
+  assert.ok(tampered.rows.some(r => r.필드 === 'price' && r.변경 === '변조됨'));
+  assert.equal(run('{"price":59000,"item":"book"}').success, false, 'same order, different key order');
+  assert.equal(run('not json').success, false);
+  assert.equal(run('{"item":"book","price":100}', true).rejected, true);
+  assert.equal(run(sb.original, true).rejected, false, 'the original order verifies');
+});
+
+test('design: real concurrent requests race on check-then-act; the atomic claim applies once', async () => {
+  const { runRace } = await import('../lib/sandbox.ts');
+  const sb = mission('design').sandbox;
+  const race = await runRace(sb, '5', false);
+  assert.equal(race.success, true);
+  assert.equal(race.rows.filter(r => r.결과 === '할인 적용').length, 5);
+  assert.equal((await runRace(sb, '1', false)).success, false);
+  const safe = await runRace(sb, '5', true);
+  assert.equal(safe.rows.filter(r => r.결과 === '할인 적용').length, 1);
+  assert.ok((await runRace(sb, '99', false)).error);
+});
+
+test('crypto: plaintext protocols leak the request; https carries real AES-GCM ciphertext', async () => {
+  const { runTransport } = await import('../lib/sandbox.ts');
+  const { sandboxTools } = await import('../lib/sandbox-check.ts');
+  const sb = mission('crypto').sandbox;
+  const http = runTransport(sandboxTools, sb, 'http', false);
+  assert.equal(http.success, true);
+  assert.ok(http.rows[0].내용.includes('amount=39000'));
+  const https = runTransport(sandboxTools, sb, 'HTTPS', false);
+  assert.equal(https.success, false);
+  assert.ok(!https.rows[0].내용.includes('amount'));
+  assert.notEqual(runTransport(sandboxTools, sb, 'https', false).rows[0].내용, https.rows[0].내용, 'a fresh key and IV every time');
+  assert.equal(runTransport(sandboxTools, sb, 'ws', true).rejected, true);
+});
+
+test('exceptions: a real timeout or error grants access only in the fail-open code', async () => {
+  const { runFailOpen } = await import('../lib/sandbox.ts');
+  const sb = mission('exceptions').sandbox;
+  for (const state of ['timeout', 'error', 'refused']) {
+    assert.equal((await runFailOpen(sb, state, false)).success, true, state);
+    assert.equal((await runFailOpen(sb, state, true)).success, false, state);
+  }
+  assert.equal((await runFailOpen(sb, 'ok', false)).success, false);
+  assert.equal((await runFailOpen(sb, 'deny', false)).success, false);
+  assert.ok((await runFailOpen(sb, 'slow', false)).error);
+});
+
+test('server-only sandbox data (signing key, wordlist) never reaches the browser', async () => {
+  const { toPublicMissions } = await import('../lib/mission-engine.ts');
+  const pub = toPublicMissions(seedMissions, () => 'X');
+  const text = JSON.stringify(pub);
+  assert.ok(!text.includes(mission('integrity').sandbox.key));
+  assert.deepEqual(pub.find(p => p.id === 'auth').sandbox, { kind: 'password' });
+  assert.deepEqual(pub.find(p => p.id === 'integrity').sandbox, { kind: 'hmac' });
+  assert.equal(pub.find(p => p.id === 'design').sandbox.kind, 'race', 'race runs in the browser too');
 });

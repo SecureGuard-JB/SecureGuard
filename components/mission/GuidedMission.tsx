@@ -103,7 +103,7 @@ export function GuidedMission({ lab, lesson, guided, signedIn, record, done, nex
     </section>
 
     <p className="gm-note">{lab.sandbox
-      ? '이 미션은 공격을 실제로 실행합니다. 단, 가짜 데이터가 든 일회용 실습 환경(메모리 DB 또는 격리된 iframe)에서만 실행되어 실제 서비스 데이터에는 닿지 않습니다. 결과 데이터와 FLAG는 모두 가상 값입니다.'
+      ? '이 미션은 공격을 실제로 실행합니다. 단, 가짜 데이터만 있는 일회용 실습 환경(메모리 DB, 격리된 iframe, 서버 안의 가짜 서비스)에서만 실행되어 실제 서비스 데이터에는 닿지 않습니다. 결과 데이터와 FLAG는 모두 가상 값입니다.'
       : '정해진 규칙으로 판정하는 교육용 시뮬레이션입니다. 실제 서버나 데이터베이스에 요청을 보내지 않으며, 결과 데이터와 FLAG는 모두 가상 값입니다.'}</p>
     <HelpDialog dialogRef={dialogRef} tab={helpTab} setTab={setHelpTab} step={step} {...props} />
   </article>;

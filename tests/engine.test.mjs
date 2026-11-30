@@ -30,7 +30,9 @@ test('data-driven engine judges exactly like the former hardcoded simulate()', (
   // Judging (attacked/blocked/title/detail) is identical. Outputs now add details computed
   // from the input (query text, password length, looked-up document…) after the former text.
   let compared = 0;
-  for (const m of missions.filter(x => x.missionId !== 'nosql')) { // nosql was added later and has no legacy version
+  // nosql was added later; design (concurrent requests) and integrity (order JSON) changed their input,
+  // so they have no legacy version to compare with.
+  for (const m of missions.filter(x => !['nosql', 'design', 'integrity', 'exceptions'].includes(x.missionId))) { // exceptions now also accepts deny/error/refused
     for (const input of [...common, m.sample, m.normal]) {
       for (const defense of [false, true]) {
         const now = evaluate(m.rule, input, defense), old = legacySimulate(m.missionId, input, defense);
@@ -41,7 +43,7 @@ test('data-driven engine judges exactly like the former hardcoded simulate()', (
       }
     }
   }
-  assert.ok(compared > 1500);
+  assert.ok(compared > 1000, `compared ${compared}`); // 9 missions × ~70 inputs × 2 modes
 });
 
 test('sample is an attack blocked in defense mode; normal input is not an attack', () => {
@@ -136,8 +138,10 @@ test('outputs and evidence are computed from the learner input', async () => {
   const { runSql } = await import('../lib/sandbox.ts');
   assert.match(runSql(await loadSqlEngine(), m('injection').sandbox, "zz' --", false).query, /name = 'zz' --'/);
   assert.match(evaluate(m('injection').rule, 'a UNION b', false).output, /해석된 부분: UNION/);
-  assert.match(ev('access', '1004'), /owner=admin/);
-  assert.match(ev('access', '1003'), /장학금/);
+  // access evidence is the row the real SQLite lookup returned
+  assert.ok(m('access').evidence.includes('{rows}'));
+  assert.match(JSON.stringify(runSql(await loadSqlEngine(), m('access').sandbox, '1004', false).rows), /"owner":"admin"/);
+  assert.match(JSON.stringify(runSql(await loadSqlEngine(), m('access').sandbox, '1003', false).rows), /장학금/);
   assert.match(evaluate(m('access').rule, '42', false).output, /해당 번호의 문서 없음/);
   assert.match(evaluate(m('auth').rule, '1234', false).output, /4자 · 예상 대입 시간 1초 미만/);
   assert.match(evaluate(m('supply').rule, 'secureguard-util', false).output, /1글자 차이/);

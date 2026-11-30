@@ -127,7 +127,7 @@ export function ObserveStep({ lab, lesson, guided, session, go, prediction }: St
     </div>
     {predicted !== null && <p className={`gm-feedback ${predicted ? 'is-correct' : 'is-wrong'}`}><b>{predicted ? '예상이 맞았습니다' : '예상과 달랐습니다'}</b>{predicted ? '입력이 서버 코드에서 어떻게 쓰이는지 정확히 읽었습니다.' : '아래 “왜 이런 결과가 나왔나요?”에서 예상과 다른 이유를 확인해 보세요.'}</p>}
     <RunSummary run={run} mode="attack" blockedLabel={guided.blockedLabel} />
-    {run.sandbox ? <SandboxResult run={run.sandbox} title="서버가 실제로 실행한 결과" note="가짜 데이터가 든 일회용 메모리 DB에서 실행했습니다. 이 실행 결과로 공격 성공 여부를 판정합니다." /> : <Trace template={lab.trace} input={run.input} />}
+    {run.sandbox ? <SandboxResult run={run.sandbox} title="서버가 실제로 실행한 결과" note="가짜 데이터만 있는 일회용 실습 환경에서 실제로 실행했습니다. 이 실행 결과로 공격 성공 여부를 판정합니다." /> : <Trace template={lab.trace} input={run.input} />}
     {lab.sandbox?.kind === 'html' && <Part title="피해자 브라우저에서 실제로 그린 모습"><XssFrame key={run.input} sandbox={lab.sandbox} input={run.input} secure={false} /></Part>}
     <Part title="확인할 것"><Checks items={success ? guided.observe.success : invalid ? ['판정이 “입력 확인 필요”로 표시되었는지', '“시스템이 처리한 결과”에 판정 가능한 값이 안내되어 있는지'] : guided.observe.normal} /></Part>
     <Part title="왜 이런 결과가 나왔나요?">
