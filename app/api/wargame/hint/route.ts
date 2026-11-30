@@ -1,7 +1,8 @@
 import { missionsConfigured } from '@/lib/db';
 import type { MissionData } from '@/lib/mission-engine';
 import { MAX_HINTS } from '@/lib/wargame';
-import { emptyGuestMission, guestCookieHeader, readGuestState } from '@/lib/wargame-server';
+import { clientKey, emptyGuestMission, guestCookieHeader, readGuestState } from '@/lib/wargame-server';
+import { limitDurable } from '@/lib/rate-limit';
 import { findMission, json, parseJsonBody, raiseHints, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 
 /** Hints 1..level from the mission document; at the last level the attack example is revealed too. */
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
 
   let userId: string | null;
   try { userId = await sessionUserId(); } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
+  const limit = await limitDurable(`hint:${clientKey(request, userId ?? undefined)}`, 60, 60_000);
+  if (!limit.ok) return json({ error: `요청이 너무 많습니다. ${limit.retryAfter}초 후 다시 시도하세요.` }, 429, { 'Retry-After': String(limit.retryAfter) });
   try {
     const mission = await findMission(parsed.body.missionId);
     if (!mission) return json({ error: '힌트 요청이 올바르지 않습니다.' }, 400);

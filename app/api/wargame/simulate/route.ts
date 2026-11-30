@@ -4,7 +4,8 @@ import { fillEvidence, flagForOwner, ownerForGuest, ownerForUser } from '@/lib/m
 import { logAttempt } from '@/lib/attempt-log';
 import { runSandbox } from '@/lib/sandbox-server';
 import type { SandboxRun } from '@/lib/sandbox';
-import { clientKey, emptyGuestMission, guestCookieHeader, rateLimit, readGuestState } from '@/lib/wargame-server';
+import { clientKey, emptyGuestMission, guestCookieHeader, readGuestState } from '@/lib/wargame-server';
+import { limitDurable } from '@/lib/rate-limit';
 import { findMission, json, markVerified, parseJsonBody, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 
 /** For sandbox missions the real execution decides; the result text describes what actually ran. */
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   let userId: string | null;
   // An auth failure must not silently downgrade a signed-in user to the guest path.
   try { userId = await sessionUserId(); } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
-  const limit = rateLimit(`sim:${clientKey(request, userId ?? undefined)}`, Date.now(), 60, 60_000);
+  const limit = await limitDurable(`sim:${clientKey(request, userId ?? undefined)}`, 60, 60_000);
   if (!limit.ok) return json({ error: `요청이 너무 많습니다. ${limit.retryAfter}초 후 다시 시도하세요.` }, 429, { 'Retry-After': String(limit.retryAfter) });
 
   try {

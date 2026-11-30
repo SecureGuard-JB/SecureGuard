@@ -77,6 +77,10 @@ attemptLogSchema.index({ ownerKey: 1, createdAt: -1 });
 attemptLogSchema.index({ missionId: 1, kind: 1 });
 attemptLogSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 export const AttemptLog = mongoose.models.AttemptLog || mongoose.model('AttemptLog', attemptLogSchema);
+// Request counters for rate limiting that all server instances share (lib/rate-limit.ts).
+const rateBucketSchema = new mongoose.Schema({ key: { type: String, required: true, unique: true }, count: { type: Number, default: 0 }, expiresAt: { type: Date, required: true } });
+rateBucketSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const RateBucket = mongoose.models.RateBucket || mongoose.model('RateBucket', rateBucketSchema);
 export const Mission = mongoose.models.Mission || mongoose.model('Mission', missionSchema);
 export const FlagInstance = mongoose.models.FlagInstance || mongoose.model('FlagInstance', flagInstanceSchema);
 export const User = mongoose.models.User || mongoose.model('User', userSchema);

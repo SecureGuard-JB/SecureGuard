@@ -1,6 +1,7 @@
 import { missionsConfigured } from '@/lib/db';
 import { evaluate, judgeDefense } from '@/lib/mission-engine';
-import { clientKey, rateLimit } from '@/lib/wargame-server';
+import { clientKey } from '@/lib/wargame-server';
+import { limitDurable } from '@/lib/rate-limit';
 import { findMission, json, parseJsonBody, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 import { attackSucceeds, runSandbox } from '@/lib/sandbox-server';
 import { recordDefenseCheck } from '@/lib/defense-record';
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
 
   let userId: string | null;
   try { userId = await sessionUserId(); } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
-  const limit = rateLimit(`sim:${clientKey(request, userId ?? undefined)}`, Date.now(), 60, 60_000);
+  const limit = await limitDurable(`sim:${clientKey(request, userId ?? undefined)}`, 60, 60_000);
   if (!limit.ok) return json({ error: `요청이 너무 많습니다. ${limit.retryAfter}초 후 다시 시도하세요.` }, 429, { 'Retry-After': String(limit.retryAfter) });
 
   try {

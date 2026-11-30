@@ -40,4 +40,8 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /.tools/
-!.env.example
+
+# not published (local agent notes and env templates)
+AGENTS.md
+CLAUDE.md
+.env.example

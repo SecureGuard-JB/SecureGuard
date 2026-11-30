@@ -2,7 +2,8 @@ import { logAttempt } from '@/lib/attempt-log';
 import { missionsConfigured } from '@/lib/db';
 import { ownerForGuest, ownerForUser, verifyOwnerFlag } from '@/lib/missions';
 import { clampInt, emptyRecord, FLAG_PATTERN, MAX_HINTS, scoreBreakdown } from '@/lib/wargame';
-import { clientKey, emptyGuestMission, guestCookieHeader, rateLimit, readGuestState } from '@/lib/wargame-server';
+import { clientKey, emptyGuestMission, guestCookieHeader, readGuestState, SUBMIT_LIMIT, SUBMIT_WINDOW_MS } from '@/lib/wargame-server';
+import { limitDurable } from '@/lib/rate-limit';
 import { addWrongSubmission, claimClear, findMission, getRecord, json, loadProgress, parseJsonBody, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 
 const NEED_CHECKS = '공격 성공과 방어 검증(모든 테스트 통과)을 모두 마친 뒤 제출하세요.';
@@ -25,7 +26,11 @@ export async function POST(request: Request) {
   let userId: string | null;
   try { userId = await sessionUserId(); } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
   const missionKey = typeof body.missionId === 'string' ? body.missionId.slice(0, 40) : '';
-  const limit = rateLimit(`flag:${clientKey(request, userId ?? undefined)}:${missionKey}`);
+  // One ceiling for every mission together first: the per-mission key below comes from the
+  // request body, so inventing mission names must not give a fresh counter each time.
+  const who = clientKey(request, userId ?? undefined);
+  const overall = await limitDurable(`flagall:${who}`, 40, SUBMIT_WINDOW_MS);
+  const limit = overall.ok ? await limitDurable(`flag:${who}:${missionKey}`, SUBMIT_LIMIT, SUBMIT_WINDOW_MS) : overall;
   if (!limit.ok) return json({ error: `제출이 너무 잦습니다. ${limit.retryAfter}초 후 다시 시도하세요. (1분에 최대 8회)` }, 429, { 'Retry-After': String(limit.retryAfter) });
 
   try {
