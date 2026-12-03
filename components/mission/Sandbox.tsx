@@ -41,15 +41,18 @@ const PREVIEW: Record<string, { what: string; place: string }> = {
   nosql: { what: '가짜 문서가 든 컬렉션', place: '컬렉션' },
   race: { what: '가짜 쿠폰 DB에 동시 요청', place: '쿠폰 DB' },
 };
-export function SandboxPreview({ sandbox, input }: { sandbox: Sandbox; input: string }) {
+export function SandboxPreview({ sandbox, input, serverUrl }: { sandbox: Sandbox; input: string; serverUrl?: string }) {
   // Server-only kinds (password, hmac, transport, failopen) run only on the server.
   if (sandbox.kind !== 'html' && !PREVIEW[sandbox.kind]) return null;
-  return <SandboxPreviewInner sandbox={sandbox as SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox} input={input} />;
+  return <SandboxPreviewInner sandbox={sandbox as SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox} input={input} serverUrl={serverUrl} />;
 }
-function SandboxPreviewInner({ sandbox, input }: { sandbox: SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox; input: string }) {
+function SandboxPreviewInner({ sandbox, input, serverUrl }: { sandbox: SqlSandbox | NoSqlSandbox | RaceSandbox | HtmlSandbox; input: string; serverUrl?: string }) {
   const [run, setRun] = useState<{ input: string; result: SandboxRun } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [serverRun, setServerRun] = useState<{ input: string; status: number; result: SandboxRun } | null>(null);
+  const [serverBusy, setServerBusy] = useState(false);
+  const [serverError, setServerError] = useState('');
   const [frame, setFrame] = useState<string | null>(null);
   if (sandbox.kind === 'html') return <section className="gm-sbx gm-sbx-preview" aria-label="피해자 브라우저 미리보기">
     <header className="gm-sbx-head"><h3>피해자 브라우저 미리보기 <span className="gm-small">격리된 iframe에서 실제 실행</span></h3>
@@ -68,16 +71,56 @@ function SandboxPreviewInner({ sandbox, input }: { sandbox: SqlSandbox | NoSqlSa
     } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 시뮬레이션 실행’으로 서버에서 실행할 수 있습니다.'); }
     finally { setBusy(false); }
   }
+  async function tryServer() {
+    if (!serverUrl || !input.trim() || serverBusy) return;
+    setServerBusy(true); setServerError(''); setServerRun(null);
+    try {
+      let response: Response;
+      try {
+        const base = serverUrl.endsWith('/') ? serverUrl : `${serverUrl}/`;
+        response = await fetch(new URL('login', base), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: input }),
+          credentials: 'omit',
+          cache: 'no-store',
+        });
+      } catch { throw new Error('실습 서버에 연결하지 못했습니다. 서버 실행 상태와 허용 출처 설정을 확인해 주세요.'); }
+      const body = await response.json() as Partial<SandboxRun> & { error?: string };
+      if (typeof body.query !== 'string' || !Array.isArray(body.rows) || typeof body.success !== 'boolean' || typeof body.summary !== 'string' || body.mode !== 'vulnerable') {
+        throw new Error(body.error ?? '실습 서버의 응답 형식이 올바르지 않습니다.');
+      }
+      setServerRun({ input, status: response.status, result: body as SandboxRun });
+    } catch (cause) {
+      setServerError(cause instanceof Error ? cause.message : '실습 서버 요청을 처리하지 못했습니다.');
+    } finally { setServerBusy(false); }
+  }
   const stale = run && run.input !== input;
+  const serverStale = serverRun && serverRun.input !== input;
+  const comparison = run && serverRun && !stale && !serverStale
+    ? run.result.success === serverRun.result.success && JSON.stringify(run.result.rows) === JSON.stringify(serverRun.result.rows)
+    : null;
   return <section className="gm-sbx gm-sbx-preview" aria-label="브라우저에서 먼저 실행해 보기">
     <header className="gm-sbx-head"><h3>브라우저에서 먼저 실행해 보기 <span className="gm-small">{PREVIEW[sandbox.kind].what} · 감점·기록 없음</span></h3>
-      <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || busy} onClick={() => { void tryIt(); }}>{busy ? '준비 중…' : '이 입력으로 실행'}</button></header>
+      <div className="gm-sbx-actions">
+        <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || busy} onClick={() => { void tryIt(); }}>{busy ? '준비 중…' : '브라우저에서 실행'}</button>
+        {sb.kind === 'sql' && serverUrl && <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || input.length > 300 || serverBusy} onClick={() => { void tryServer(); }}>{serverBusy ? '서버 요청 중…' : '실습 서버에서 실행'}</button>}
+      </div></header>
     <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
+    {sb.kind === 'sql' && serverUrl && <p className="gm-small">실습 서버에서 실행하면 같은 아이디를 별도 LABDESK 서버의 POST /login으로 직접 보내 HTTP 응답을 확인합니다. 이 요청은 점수와 FLAG에 반영되지 않습니다.</p>}
+    {sb.kind === 'sql' && serverUrl && input.length > 300 && <p className="form-error">실습 서버에는 300자 이하의 아이디만 보낼 수 있습니다.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {run && <div className={stale ? 'gm-sbx-stale' : undefined}>
       {stale && <p className="gm-small">입력이 바뀌었습니다. 다시 실행하면 결과가 갱신됩니다.</p>}
       <SandboxResult run={run.result} title="브라우저 실행 결과" />
     </div>}
+    {serverError && <p className="form-error" role="alert">{serverError}</p>}
+    {serverRun && <div className={serverStale ? 'gm-sbx-stale' : undefined}>
+      {serverStale && <p className="gm-small">입력이 바뀌었습니다. 실습 서버에서 다시 실행하면 결과가 갱신됩니다.</p>}
+      <p className="gm-sbx-http" role="status">LABDESK 서버 응답 · HTTP {serverRun.status}</p>
+      <SandboxResult run={serverRun.result} title="실습 서버 실행 결과" />
+    </div>}
+    {comparison !== null && <p className="gm-sbx-compare" role="status">{comparison ? '브라우저와 실습 서버의 결과가 일치합니다.' : '브라우저와 실습 서버의 결과가 다릅니다. 미션 설정과 실습 서버 설정을 확인해 주세요.'}</p>}
   </section>;
 }
 

@@ -2,6 +2,7 @@
 // One component per guided step. Each step starts with StepHeader (purpose + concrete
 // actions), explains inputs before running, and says what to look for after running.
 import type { ReactNode } from 'react';
+import Link from 'next/link';
 import { MAX_HINTS } from '@/lib/wargame';
 import { StatusTag } from '@/components/ui';
 import { verdict, type Run } from '@/components/Wargame';
@@ -10,6 +11,40 @@ import { BonusList, ScoreReceipt } from './ScoreParts';
 import { PatchEditor } from './PatchEditor';
 import { isPatchable } from '@/lib/sandbox';
 import { SandboxPreview, SandboxResult, XssFrame } from './Sandbox';
+import { CsrfPrimer, CsrfRequestFlow } from './CsrfFlow';
+
+function sqlLabTarget() {
+  const configured = process.env.NEXT_PUBLIC_SQL_LAB_URL?.trim();
+  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4000/' : '';
+  try {
+    const url = new URL(configured);
+    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.href;
+  } catch { return ''; }
+}
+
+function csrfLabTarget() {
+  const configured = process.env.NEXT_PUBLIC_CSRF_LAB_URL?.trim();
+  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4100/' : '';
+  try {
+    const url = new URL(configured);
+    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.href;
+  } catch { return ''; }
+}
+
+function xssLabTarget() {
+  const configured = process.env.NEXT_PUBLIC_XSS_LAB_URL?.trim();
+  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4200/' : '';
+  try {
+    const url = new URL(configured);
+    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.href;
+  } catch { return ''; }
+}
 
 /** Step titles, purpose and concrete actions shown at the top of each step. */
 export const STEPS = [
@@ -66,6 +101,9 @@ function History({ runs, blockedLabel }: { runs: Run[]; blockedLabel?: string })
 }
 export function PracticeStep({ lab, lesson, guided, session, record, go, openHelp, prediction, setPrediction }: StepProps) {
   const { input, setInput, busy, hintError } = session;
+  const sqlLabUrl = sqlLabTarget();
+  const csrfLabUrl = csrfLabTarget();
+  const xssLabUrl = xssLabTarget();
   const sample = session.revealedSample;
   const note = sample && input === sample.value ? { label: '이 예제 입력의 의미', text: sample.note ?? '힌트 3단계에서 공개된 공격 예제입니다.' }
     : input === lab.normal ? { label: '이 정상 입력의 의미', text: lesson.input.normal }
@@ -74,6 +112,17 @@ export function PracticeStep({ lab, lesson, guided, session, record, go, openHel
   return <>
     <StepHeader n={2} />
     <Part title="상황"><p>{guided.modes.attack}</p></Part>
+    {lab.id === 'csrf' && <CsrfPrimer />}
+    {lab.id === 'csrf' && <section className="gm-sbx gm-target-link" aria-label="실제 CSRF 서버 실습">
+      <div><h3>실제 브라우저 요청으로 CSRF 실습</h3><p className="gm-small">가짜 계정에 로그인한 뒤 공격자 페이지에서 폼을 자동 제출해 보세요. 취약한 경로와 보호된 경로가 같은 요청을 다르게 처리합니다. 이 서버 실습 결과는 아래 미션 판정과 별개입니다.</p></div>
+      {csrfLabUrl ? <Link className="btn btn-secondary btn-sm" href={csrfLabUrl} target="_blank" rel="noopener noreferrer">가짜 계정 사이트 열기 ↗</Link>
+        : <p className="gm-small">공개 HTTPS 실습 서버 주소를 NEXT_PUBLIC_CSRF_LAB_URL에 설정하면 링크가 표시됩니다.</p>}
+    </section>}
+    {lab.id === 'xss' && <section className="gm-sbx gm-target-link" aria-label="실제 XSS 게시판 실습">
+      <div><h3>가짜 게시판 서버에서 XSS 비교하기</h3><p className="gm-small">댓글을 별도 실습 서버에 저장하고, 같은 댓글이 취약한 화면에서는 실행되고 안전한 화면에서는 글자로 표시되는지 비교해 보세요. 서버 실습 결과는 아래 미션 판정과 별개입니다.</p></div>
+      {xssLabUrl ? <Link className="btn btn-secondary btn-sm" href={xssLabUrl} target="_blank" rel="noopener noreferrer">가짜 게시판 열기 ↗</Link>
+        : <p className="gm-small">공개 HTTPS 실습 서버 주소를 NEXT_PUBLIC_XSS_LAB_URL에 설정하면 링크가 표시됩니다.</p>}
+    </section>}
     <Part title="입력값의 의미"><p>{lesson.input.field}</p></Part>
     <form className="gm-bench" onSubmit={e => { e.preventDefault(); void attack(); }}>
       <label className="gm-label" htmlFor="gm-input">{lab.field}</label>
@@ -81,7 +130,12 @@ export function PracticeStep({ lab, lesson, guided, session, record, go, openHel
       <p className="gm-input-note" id="gm-input-note" aria-live="polite"><b>{note.label}</b>{note.text}</p>
       <p className="gm-label">서버가 받는 모습 <span className="gm-small">입력하는 대로 바뀝니다</span></p>
       <Trace template={lab.trace} input={input} />
-      {lab.sandbox && <SandboxPreview sandbox={lab.sandbox} input={input} />}
+      {lab.sandbox && <SandboxPreview sandbox={lab.sandbox} input={input} serverUrl={lab.id === 'injection' ? sqlLabUrl : undefined} />}
+      {lab.id === 'injection' && lab.sandbox?.kind === 'sql' && <section className="gm-sbx gm-target-link" aria-label="취약한 로그인 사이트 실습">
+        <div><h3>별도 실습 서버에 직접 공격하기</h3><p className="gm-small">공격 대상 서버에서 로그인 요청을 보내 보세요. 성공하면 이 미션으로 돌아와 같은 입력으로 판정을 받을 수 있습니다.</p></div>
+        {sqlLabUrl ? <Link className="btn btn-secondary btn-sm" href={sqlLabUrl} target="_blank" rel="noopener noreferrer">공격 대상 서버 열기 ↗</Link>
+          : <p className="gm-small">공개 HTTPS 실습 서버 주소가 필요합니다. LABDESK를 별도로 배포한 뒤 NEXT_PUBLIC_SQL_LAB_URL에 그 주소를 설정해 주세요.</p>}
+      </section>}
       <fieldset className="gm-predict">
         <legend>실행 전에 예상해 보세요 <span className="gm-small">(선택)</span></legend>
         <label><input type="radio" name={`gm-predict-${lab.id}`} checked={prediction === 'attack'} onChange={() => setPrediction('attack')} /> 공격이 성공할 것이다</label>
@@ -129,7 +183,10 @@ export function ObserveStep({ lab, lesson, guided, session, go, prediction }: St
     </div>
     {predicted !== null && <p className={`gm-feedback ${predicted ? 'is-correct' : 'is-wrong'}`}><b>{predicted ? '예상이 맞았습니다' : '예상과 달랐습니다'}</b>{predicted ? '입력이 서버 코드에서 어떻게 쓰이는지 정확히 읽었습니다.' : '아래 “왜 이런 결과가 나왔나요?”에서 예상과 다른 이유를 확인해 보세요.'}</p>}
     <RunSummary run={run} mode="attack" blockedLabel={guided.blockedLabel} />
-    {run.sandbox ? <SandboxResult run={run.sandbox} title="서버가 실제로 실행한 결과" note="가짜 데이터만 있는 일회용 실습 환경에서 실제로 실행했습니다. 이 실행 결과로 공격 성공 여부를 판정합니다." /> : <Trace template={lab.trace} input={run.input} />}
+    {run.sandbox ? lab.id === 'csrf' ? <>
+      <CsrfRequestFlow run={run.sandbox} title="공격자 페이지에서 서버까지의 요청 흐름" />
+      <details className="gm-more"><summary>전체 가상 요청 표 보기</summary><SandboxResult run={run.sandbox} title="서버가 재현한 요청과 응답" /></details>
+    </> : <SandboxResult run={run.sandbox} title="서버가 실제로 실행한 결과" note="가짜 데이터만 있는 일회용 실습 환경에서 실제로 실행했습니다. 이 실행 결과로 공격 성공 여부를 판정합니다." /> : <Trace template={lab.trace} input={run.input} />}
     {lab.sandbox?.kind === 'html' && <Part title="피해자 브라우저에서 실제로 그린 모습"><XssFrame key={run.input} sandbox={lab.sandbox} input={run.input} secure={false} /></Part>}
     <Part title="확인할 것"><Checks items={success ? guided.observe.success : invalid ? ['판정이 “입력 확인 필요”로 표시되었는지', '“시스템이 처리한 결과”에 판정 가능한 값이 안내되어 있는지'] : guided.observe.normal} /></Part>
     <Part title="왜 이런 결과가 나왔나요?">
@@ -215,7 +272,10 @@ export function DefendStep({ lab, lesson, guided, session, go, quiz, setQuiz, qu
     </>}
 
     {held && <>
-      {d?.patched && <SandboxResult run={d.patched} title="패치된 코드로 같은 공격을 실제로 다시 실행한 결과" />}
+      {d?.patched && (lab.id === 'csrf' ? <>
+        <CsrfRequestFlow run={d.patched} compareRun={attackRun.sandbox} title="방어된 서버에 같은 페이지를 보냈을 때" />
+        <details className="gm-more"><summary>방어된 서버의 전체 가상 요청 표 보기</summary><SandboxResult run={d.patched} title="방어된 서버가 재현한 요청과 응답" /></details>
+      </> : <SandboxResult run={d.patched} title="패치된 코드로 같은 공격을 실제로 다시 실행한 결과" />)}
       {lab.sandbox?.kind === 'html' && <Part title="패치된 페이지에서 같은 댓글을 그린 모습"><XssFrame key={`secure-${attackRun.input}`} sandbox={lab.sandbox} input={attackRun.input} secure /></Part>}
       <Part title="확인할 것"><Checks items={guided.defenseObserve} /><p>{lesson.defense.result}</p></Part>
       <Part title="코드의 핵심 차이">

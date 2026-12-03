@@ -1,0 +1,14 @@
+FROM node:24-alpine
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY data/missions.seed.json ./data/missions.seed.json
+COPY lib/sandbox.ts ./lib/sandbox.ts
+COPY scripts/sql-lab-server.mjs ./scripts/sql-lab-server.mjs
+
+ENV HOST=0.0.0.0
+ENV PORT=4000
+EXPOSE 4000
+USER node
+CMD ["node", "scripts/sql-lab-server.mjs"]

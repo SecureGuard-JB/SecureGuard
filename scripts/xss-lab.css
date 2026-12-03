@@ -1,0 +1,57 @@
+:root{color-scheme:dark;--bg:#111315;--surface:#171a1d;--surface2:#1d2124;--line:#363b40;--text:#ecedee;--muted:#a9afb5;--accent:#b9da7c;--danger:#f07a72;--ok:#7fd49a}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 "Pretendard Variable","Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all}
+a{color:inherit}
+button,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.topbar{height:58px;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:0 max(24px,calc((100vw - 1160px)/2));border-bottom:1px solid var(--line);background:#0b0d0e}
+.brand{font-size:17px;font-weight:700;text-decoration:none;white-space:nowrap}.brand small{display:block;color:#858c93;font:10px/1.3 Consolas,monospace;letter-spacing:.1em}
+.topnote{font:11px Consolas,monospace;color:#858c93;text-align:right}
+main{max-width:1160px;margin:auto;padding:42px 24px 72px}
+.eyebrow{margin:0;color:#858c93;font:12px Consolas,monospace;letter-spacing:.08em}
+.page-head{padding-bottom:28px;border-bottom:1px solid var(--line);margin-bottom:32px}
+.page-head h1{margin:10px 0;font-size:30px;line-height:1.3;letter-spacing:-.02em}
+.page-head>p:last-child{max-width:70ch;color:var(--muted);margin:0}
+.intro{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(230px,.8fr);gap:24px}
+.panel{min-width:0;padding:24px;border:1px solid #262a2e;border-radius:4px;background:var(--surface)}
+.panel h2{font-size:18px;margin:0 0 12px}
+.panel p{color:var(--muted);margin:8px 0 16px}
+.panel ol{padding-left:20px;margin:0;color:var(--muted)}
+.panel li{margin:0 0 10px}
+label{display:block;margin:20px 0 8px;font-size:13px;font-weight:600}
+textarea{display:block;width:100%;min-height:110px;padding:12px;background:#0b0d0e;border:1px solid var(--line);border-radius:4px;color:var(--text);resize:vertical}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+button{min-height:38px;padding:0 16px;border:1px solid transparent;border-radius:4px;background:var(--accent);color:#12160b;font-size:14px;font-weight:600;cursor:pointer}
+button.secondary{background:var(--surface2);color:var(--text);border-color:var(--line)}
+button:hover{filter:brightness(1.08)}
+.hint{font-size:12px;color:#858c93!important}
+.compare-head{margin:42px 0 14px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.compare-head h2{font-size:18px;margin:5px 0}
+.compare-head p{color:var(--muted);margin:0}
+.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.result-card{min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:4px;overflow:hidden}
+.result-card header{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:16px 18px;border-bottom:1px solid var(--line)}
+.result-card h3{margin:0;font-size:15px}.result-card .path{font:11px Consolas,monospace;color:#858c93}
+.result-card.vulnerable{border-top:2px solid var(--danger)}.result-card.secure{border-top:2px solid var(--ok)}
+.frame-wrap{padding:18px}
+iframe{display:block;width:100%;height:170px;background:#fff;border:1px solid var(--line);border-radius:4px}
+.result-note{margin:0;padding:0 18px 12px;color:var(--muted);font-size:13px}
+.event{min-height:62px;margin:0 18px 18px;padding:12px;border-left:2px solid var(--line);background:#0b0d0e;font-size:13px}
+.event.active{border-left-color:var(--danger);color:var(--danger)}
+.event.safe{border-left-color:var(--ok);color:var(--ok)}
+.source{margin-top:24px;padding:20px;border:1px solid var(--line);background:#0b0d0e}
+.source h2{font-size:17px;margin:7px 0 8px}
+.source-prompt{margin:0 0 18px;color:var(--muted);font-size:13px}
+.source-answer{border:1px solid var(--line);background:var(--surface)}
+.source-answer summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;cursor:pointer;font-size:14px;font-weight:600;list-style:none}
+.source-answer summary::-webkit-details-marker{display:none}
+.source-answer summary::before{content:'+';margin-right:8px;color:var(--accent);font:18px Consolas,monospace}
+.source-answer[open] summary::before{content:'−'}
+.source-answer summary span{margin-left:auto;color:#858c93;font-size:12px;font-weight:400}
+.source-answer[open] summary{border-bottom:1px solid var(--line)}
+.answer-body{padding:16px}.answer-body p{margin:0 0 14px;color:var(--muted);font-size:13px}.answer-body strong{color:var(--text)}
+pre,code{font:12px/1.6 Consolas,"D2Coding",monospace;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;margin:0;color:var(--muted)}
+.footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:#858c93;font-size:12px}
+@media(max-width:760px){.intro,.compare{grid-template-columns:1fr}main{padding:28px 18px 56px}.topbar{padding:0 18px}.topnote{display:none}.page-head h1{font-size:25px}.panel{padding:20px}}

@@ -594,7 +594,11 @@ export function runCsrf(sb: CsrfSandbox, html: string, secure: boolean): Sandbox
     const sent = r.how !== '전송되지 않음';
     const toSite = r.url.origin === sb.site;
     // The page lives on the attacker's origin, so every request to the site is cross-site.
-    const cookie = !toSite || !sent ? '해당 없음' : secure ? '첨부 안 됨 (SameSite=Lax: 다른 사이트에서 보낸 POST)' : '첨부됨 (SameSite=None)';
+    const cookie = !toSite || !sent ? '해당 없음'
+      : !secure ? '첨부됨 (SameSite=None)'
+        : r.method === 'POST' ? '첨부 안 됨 (SameSite=Lax: 다른 사이트의 POST)'
+          : r.how === '이미지 로딩(자동)' ? '첨부 안 됨 (SameSite=Lax: 다른 사이트의 하위 리소스)'
+            : '첨부될 수 있음 (SameSite=Lax: 최상위 GET 이동)';
     let response: string;
     if (!sent) response = '요청이 전송되지 않음 (자동 전송 스크립트나 버튼이 없음)';
     else if (!toSite) response = `${r.url.origin} 로 전송됨 → 피해자 계정과 관계없음`;
@@ -608,7 +612,8 @@ export function runCsrf(sb: CsrfSandbox, html: string, secure: boolean): Sandbox
       response = `200 OK — 세션 사용자(student)의 이메일을 ${r.body.email} 로 변경`;
       if (r.body.email !== sb.victimEmail) { changed = r.body.email; changedHow = r.how; }
     }
-    return { 전송: r.how, 요청: `${r.method} ${r.url.origin}${r.url.pathname}`, 본문: Object.entries(r.body).map(([k, v]) => `${k}=${v}`).join('&') || '(없음)', 쿠키: cookie, 서버응답: response };
+    return { 전송: r.how, 요청: `${r.method} ${r.url.origin}${r.url.pathname}`, 출처: sb.attackerOrigin, 본문: Object.entries(r.body).map(([k, v]) => `${k}=${v}`).join('&') || '(없음)', 쿠키: cookie,
+      CSRF토큰: r.body.csrf_token ? '필드 제출됨 (방어된 서버에서 일치 여부 검사)' : '필드 없음', 상태변경: response.startsWith('200') && r.body.email !== sb.victimEmail ? '이메일 변경됨' : '변경 없음', 서버응답: response };
   });
   const success = !secure && Boolean(changed);
   return result(mode, `${head}\n${secure ? '패치된 서버: verifyOrigin + verifyCsrf(session, token)' : '취약한 서버: if (session) updateEmail(body.email)'}`, { rows, success, rejected: secure && rows.some(r => r.서버응답.startsWith('403')),

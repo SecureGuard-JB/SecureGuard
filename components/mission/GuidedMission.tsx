@@ -103,7 +103,9 @@ export function GuidedMission({ lab, lesson, guided, signedIn, record, done, nex
       <Body {...props} />
     </section>
 
-    <p className="gm-note">{lab.sandbox
+    <p className="gm-note">{lab.id === 'csrf'
+      ? '이 미션은 입력한 HTML의 폼과 이미지 태그를 서버에서 해석해 피해자 브라우저의 쿠키 규칙과 가짜 사이트의 응답을 재현합니다. 실제 외부 사이트에 요청하거나 실제 계정 정보를 바꾸지 않으며, 결과 데이터와 FLAG는 가상 값입니다.'
+      : lab.sandbox
       ? '이 미션은 공격을 실제로 실행합니다. 단, 가짜 데이터만 있는 일회용 실습 환경(메모리 DB, 격리된 iframe, 서버 안의 가짜 서비스)에서만 실행되어 실제 서비스 데이터에는 닿지 않습니다. 결과 데이터와 FLAG는 모두 가상 값입니다.'
       : '정해진 규칙으로 판정하는 교육용 시뮬레이션입니다. 실제 서버나 데이터베이스에 요청을 보내지 않으며, 결과 데이터와 FLAG는 모두 가상 값입니다.'}</p>
     <HelpDialog dialogRef={dialogRef} tab={helpTab} setTab={setHelpTab} step={step} {...props} />

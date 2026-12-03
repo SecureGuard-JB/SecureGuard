@@ -254,13 +254,16 @@ test('html patch rendering: escaping removes markup, raw input keeps it', async 
 });
 
 /* ---------- the last four missions ---------- */
-test('csrf: the victim browser really submits the attacker page; SameSite, token and Origin stop it', async () => {
+test('csrf: modeled victim requests expose the source, cookie and token decisions', async () => {
   const { runCsrf } = await import('../lib/sandbox.ts');
   const sb = mission('csrf').sandbox;
   const page = mission('csrf').sample;
   const run = (html, secure = false) => runCsrf(sb, html, secure);
   assert.equal(run(page).success, true);
   assert.match(run(page).rows[0].쿠키, /첨부됨/);
+  assert.equal(run(page).rows[0].출처, sb.attackerOrigin);
+  assert.equal(run(page).rows[0].CSRF토큰, '필드 없음');
+  assert.equal(run(page).rows[0].상태변경, '이메일 변경됨');
   assert.equal(run(page.replace('POST', 'GET')).success, false, 'GET is not allowed');
   assert.match(run(page.replace('POST', 'GET')).rows[0].서버응답, /405/);
   assert.equal(run(page.replace('https://secureguard.example', '')).success, false, 'a relative action goes to the attacker site');
@@ -268,6 +271,8 @@ test('csrf: the victim browser really submits the attacker page; SameSite, token
   assert.equal(run('<img src="https://secureguard.example/account/email?email=x@evil.example">').success, false);
   const safe = run(page, true);
   assert.equal(safe.success, false);
+  assert.match(safe.rows[0].쿠키, /첨부 안 됨/);
+  assert.equal(safe.rows[0].상태변경, '변경 없음');
   assert.match(safe.rows[0].서버응답, /403.*CSRF 토큰 불일치/);
 });
 
