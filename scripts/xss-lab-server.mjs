@@ -80,11 +80,14 @@ function commentFrame(comment, secure) {
     (secure ? escapeHtml(comment) : comment) + '</div></body></html>';
 }
 
-export function createXssLabServer() {
+export function createXssLabServer({ publicOrigin = process.env.XSS_LAB_ORIGIN } = {}) {
+  // A reverse proxy terminates HTTPS before forwarding to this HTTP process.
+  // Compare browser form requests with the public origin, not the internal port.
+  const configuredOrigin = publicOrigin ? new URL(publicOrigin).origin : '';
   let comment = '보안 공부를 시작합니다!';
   const server = createServer(async (request, response) => {
     const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-    const origin = 'http://127.0.0.1:' + server.address().port;
+    const origin = configuredOrigin || 'http://127.0.0.1:' + server.address().port;
 
     if (request.method === 'GET' && pathname === '/health') {
       send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ status: 'ok', service: 'xss-lab' }));
@@ -130,8 +133,9 @@ export function createXssLabServer() {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === resolve(process.argv[1]).toLowerCase()) {
-  const port = Number(process.env.XSS_LAB_PORT || 4200);
-  createXssLabServer().listen(port, '127.0.0.1', () => {
-    console.log('XSS lab server: http://127.0.0.1:' + port);
+  const port = Number(process.env.PORT || process.env.XSS_LAB_PORT || 4200);
+  const host = process.env.HOST || '127.0.0.1';
+  createXssLabServer().listen(port, host, () => {
+    console.log('XSS lab server listening on ' + host + ':' + port);
   });
 }

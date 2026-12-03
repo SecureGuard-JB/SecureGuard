@@ -70,3 +70,25 @@ test('cross-origin and oversized comment posts are rejected', async () => {
   });
   assert.equal(tooLong.status, 400);
 });
+
+test('public HTTPS origin is accepted behind a reverse proxy', async () => {
+  const deployed = createXssLabServer({ publicOrigin: 'https://xss.example.org/' });
+  await new Promise(resolve => deployed.listen(0, '127.0.0.1', resolve));
+  try {
+    const localAddress = 'http://127.0.0.1:' + deployed.address().port;
+    const accepted = await fetch(localAddress + '/comments', {
+      method: 'POST', redirect: 'manual',
+      headers: { Origin: 'https://xss.example.org', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ comment: 'public test' }),
+    });
+    assert.equal(accepted.status, 303);
+    const rejected = await fetch(localAddress + '/comments', {
+      method: 'POST',
+      headers: { Origin: localAddress, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ comment: 'wrong origin' }),
+    });
+    assert.equal(rejected.status, 403);
+  } finally {
+    await new Promise(resolve => deployed.close(resolve));
+  }
+});

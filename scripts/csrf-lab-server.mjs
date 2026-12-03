@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 
 const INITIAL_EMAIL = 'student@secureguard.example';
 const COOKIE = 'csrf_lab_session';
+const SESSION_TTL_MS = 20 * 60_000;
+const MAX_SESSIONS = 200;
 const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[ch]);
@@ -102,7 +104,12 @@ function send(res, status, html, { formTarget = "'self'", script = false, cookie
 
 function getSession(req, sessions) {
   const token = (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1);
-  return token ? sessions.get(token) : undefined;
+  const session = token ? sessions.get(token) : undefined;
+  if (session && Date.now() - session.createdAt > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return undefined;
+  }
+  return session;
 }
 
 function sameToken(actual, expected) {
@@ -125,10 +132,16 @@ function emailField(value) {
   return typeof value === 'string' && value.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-export function createCsrfLabServers({ host = '127.0.0.1' } = {}) {
+export function createCsrfLabServers({
+  host = '127.0.0.1',
+  publicVictimOrigin = process.env.CSRF_LAB_VICTIM_ORIGIN,
+  publicAttackerOrigin = process.env.CSRF_LAB_ATTACKER_ORIGIN,
+} = {}) {
   const sessions = new Map();
-  let victimOrigin = '';
-  let attackerOrigin = '';
+  // Public HTTPS origins differ from the internal HTTP listeners behind a proxy.
+  let victimOrigin = publicVictimOrigin ? new URL(publicVictimOrigin).origin : '';
+  let attackerOrigin = publicAttackerOrigin ? new URL(publicAttackerOrigin).origin : '';
+  let deploymentReady = true;
   const url = server => `http://${host}:${server.address().port}`;
 
   const victim = createServer(async (req, res) => {
@@ -136,6 +149,10 @@ export function createCsrfLabServers({ host = '127.0.0.1' } = {}) {
     if (req.method === 'GET' && path === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ status: 'ok', service: 'csrf-lab' }));
+      return;
+    }
+    if (!deploymentReady) {
+      send(res, 503, layout('배포 설정 중', '<section><h1>배포 설정 중</h1><p>피해 사이트와 공격자 사이트의 공개 HTTPS 주소를 환경변수에 설정해 주세요.</p></section><aside><p>CSRF_LAB_VICTIM_ORIGIN과 CSRF_LAB_ATTACKER_ORIGIN이 필요합니다.</p></aside>'));
       return;
     }
     const session = getSession(req, sessions);
@@ -158,10 +175,12 @@ ${session ? `<p>현재 가짜 계정 이메일: <strong>${escapeHtml(session.ema
     if (req.method === 'GET' && path === '/') return account();
     if (req.method === 'POST' && path === '/login') {
       const token = randomBytes(32).toString('hex');
-      const newSession = { email: INITIAL_EMAIL, csrfToken: randomBytes(32).toString('hex') };
+      const newSession = { email: INITIAL_EMAIL, csrfToken: randomBytes(32).toString('hex'), createdAt: Date.now() };
+      for (const [key, value] of sessions) if (Date.now() - value.createdAt > SESSION_TTL_MS) sessions.delete(key);
+      while (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
       sessions.set(token, newSession);
       send(res, 200, layout('로그인 완료', `<section><h1>로그인 완료</h1><p>가짜 계정 세션이 생성되었습니다.</p><a class="button" href="/">내 계정 보기</a><a class="button secondary" href="${escapeHtml(attackerOrigin)}/">공격자 페이지 열기</a></section><aside><p>브라우저 개발자 도구에서 요청과 쿠키를 확인해 보세요.</p></aside>`), {
-        cookie: `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/`,
+        cookie: `${COOKIE}=${token}; HttpOnly; ${victimOrigin.startsWith('https:') ? 'SameSite=None; Secure' : 'SameSite=Lax'}; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`,
       });
       return;
     }
@@ -186,15 +205,24 @@ ${session ? `<p>현재 가짜 계정 이메일: <strong>${escapeHtml(session.ema
 
   const attacker = createServer((req, res) => {
     const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method === 'GET' && requestUrl.pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ status: 'ok', service: 'csrf-lab-attacker' }));
+      return;
+    }
+    if (!deploymentReady) {
+      send(res, 503, layout('배포 설정 중', '<section><h1>배포 설정 중</h1><p>피해 사이트와 공격자 사이트의 공개 HTTPS 주소를 환경변수에 설정해 주세요.</p></section><aside><p>CSRF_LAB_VICTIM_ORIGIN과 CSRF_LAB_ATTACKER_ORIGIN이 필요합니다.</p></aside>', { attacker: true }), { attacker: true });
+      return;
+    }
     if (req.method === 'GET' && requestUrl.pathname === '/') {
       send(res, 200, layout('공격자 페이지', `<section><h1>공격 페이지 만들기</h1>
-<p>피해 사이트에서 먼저 데모 계정에 로그인하세요. 이 페이지는 다른 포트의 별도 출처입니다.</p>
+<p>피해 사이트에서 먼저 데모 계정에 로그인하세요. 이 페이지는 피해 사이트와 다른 출처입니다.</p>
 <form method="get" action="/attack"><label for="email">몰래 바꿀 이메일</label>
 <input id="email" name="email" type="email" value="attacker@evil.example" required>
 <button name="mode" value="vulnerable" class="danger">취약한 서버 공격</button>
 <button name="mode" value="protected" class="secondary">보호된 서버 공격</button></form>
 <a class="button secondary" href="${escapeHtml(victimOrigin)}/">피해 사이트의 현재 이메일 확인</a>
-</section><aside><h2>실제 브라우저 요청</h2><p>공격 페이지로 이동하면 숨겨진 HTML 폼이 자동으로 제출됩니다. 브라우저는 세션 쿠키를 피해 서버에 보냅니다.</p><p>공격자 페이지는 피해 서버의 응답을 읽지 못합니다. 제출 뒤 피해 사이트 화면에서 결과를 확인하세요.</p><p>같은 127.0.0.1의 다른 포트는 서로 다른 출처지만 같은 사이트입니다. 이 실습은 SameSite=Lax 쿠키만으로 방어가 충분하지 않은 경우를 보여줍니다.</p></aside>`, { attacker: true }), { attacker: true });
+</section><aside><h2>실제 브라우저 요청</h2><p>공격 페이지로 이동하면 숨겨진 HTML 폼이 자동으로 제출됩니다. 브라우저는 세션 쿠키를 피해 서버에 보냅니다.</p><p>공격자 페이지는 피해 서버의 응답을 읽지 못합니다. 제출 뒤 피해 사이트 화면에서 결과를 확인하세요.</p><p>${victimOrigin.startsWith('https:') ? '공개 HTTPS 실습에서는 서로 다른 사이트에서도 쿠키를 보낼 수 있도록 SameSite=None; Secure로 설정합니다. 브라우저가 교차 사이트 쿠키를 차단하면 먼저 쿠키 허용 상태를 확인하세요.' : '같은 127.0.0.1의 다른 포트는 서로 다른 출처지만 같은 사이트입니다. 이 실습은 SameSite=Lax 쿠키만으로 방어가 충분하지 않은 경우를 보여줍니다.'}</p></aside>`, { attacker: true }), { attacker: true });
       return;
     }
     if (req.method === 'GET' && requestUrl.pathname === '/attack') {
@@ -220,16 +248,22 @@ ${session ? `<p>현재 가짜 계정 이메일: <strong>${escapeHtml(session.ema
 
   return {
     victim, attacker,
-    victimUrl: () => victimOrigin || url(victim),
-    attackerUrl: () => attackerOrigin || url(attacker),
-    async listen({ victimPort = 4100, attackerPort = 4101 } = {}) {
-      await new Promise((resolve, reject) => victim.once('error', reject).listen(victimPort, host, resolve));
-      victimOrigin = url(victim);
+    victimUrl: () => victimOrigin || (victim.listening ? url(victim) : ''),
+    attackerUrl: () => attackerOrigin || (attacker.listening ? url(attacker) : ''),
+    async listen({ victimPort = 4100, attackerPort = 4101, mode = 'both' } = {}) {
+      if (!['both', 'victim', 'attacker'].includes(mode)) throw new Error('Invalid CSRF lab mode');
+      deploymentReady = mode === 'both' || Boolean(victimOrigin && attackerOrigin);
+      if (mode !== 'attacker') {
+        await new Promise((resolve, reject) => victim.once('error', reject).listen(victimPort, host, resolve));
+        if (!victimOrigin) victimOrigin = url(victim);
+      }
       try {
-        await new Promise((resolve, reject) => attacker.once('error', reject).listen(attackerPort, host, resolve));
-        attackerOrigin = url(attacker);
+        if (mode !== 'victim') {
+          await new Promise((resolve, reject) => attacker.once('error', reject).listen(attackerPort, host, resolve));
+          if (!attackerOrigin) attackerOrigin = url(attacker);
+        }
       } catch (error) {
-        await new Promise(resolve => victim.close(resolve));
+        if (victim.listening) await new Promise(resolve => victim.close(resolve));
         throw error;
       }
       return { victimUrl: victimOrigin, attackerUrl: attackerOrigin };
@@ -241,10 +275,12 @@ ${session ? `<p>현재 가짜 계정 이메일: <strong>${escapeHtml(session.ema
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === resolve(process.argv[1]).toLowerCase()) {
-  const lab = createCsrfLabServers();
+  const mode = process.env.CSRF_LAB_MODE || 'both';
+  const lab = createCsrfLabServers({ host: process.env.HOST || '127.0.0.1' });
   lab.listen({
-    victimPort: Number(process.env.CSRF_LAB_VICTIM_PORT || 4100),
-    attackerPort: Number(process.env.CSRF_LAB_ATTACKER_PORT || 4101),
+    victimPort: Number(process.env.CSRF_LAB_VICTIM_PORT || (mode === 'victim' ? process.env.PORT : '') || 4100),
+    attackerPort: Number(process.env.CSRF_LAB_ATTACKER_PORT || (mode === 'attacker' ? process.env.PORT : '') || 4101),
+    mode,
   }).then(({ victimUrl, attackerUrl }) => {
     console.log(`CSRF victim: ${victimUrl}`);
     console.log(`CSRF attacker: ${attackerUrl}`);

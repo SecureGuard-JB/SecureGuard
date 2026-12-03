@@ -1,0 +1,73 @@
+# Four independent HTTPS origins for the fake-data training labs.
+# After Render generates domains, fill the public-origin variables described in README.md.
+services:
+  - type: web
+    name: secureguard-jb-sql-lab
+    runtime: docker
+    dockerfilePath: ./Dockerfile.sql-lab
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 4000
+      - key: SQL_LAB_ALLOWED_ORIGINS
+        value: https://secure-guard-sigma.vercel.app
+
+  - type: web
+    name: secureguard-jb-xss-lab
+    runtime: docker
+    dockerfilePath: ./Dockerfile.xss-lab
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 4200
+      - key: XSS_LAB_ORIGIN
+        fromService:
+          name: secureguard-jb-xss-lab
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: secureguard-jb-csrf-victim
+    runtime: docker
+    dockerfilePath: ./Dockerfile.csrf-lab
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 4100
+      - key: CSRF_LAB_MODE
+        value: victim
+      - key: CSRF_LAB_VICTIM_ORIGIN
+        fromService:
+          name: secureguard-jb-csrf-victim
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CSRF_LAB_ATTACKER_ORIGIN
+        fromService:
+          name: secureguard-jb-csrf-attacker
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: secureguard-jb-csrf-attacker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.csrf-lab
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 4101
+      - key: CSRF_LAB_MODE
+        value: attacker
+      - key: CSRF_LAB_VICTIM_ORIGIN
+        fromService:
+          name: secureguard-jb-csrf-victim
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: CSRF_LAB_ATTACKER_ORIGIN
+        fromService:
+          name: secureguard-jb-csrf-attacker
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

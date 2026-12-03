@@ -86,3 +86,43 @@ test('unauthenticated mutations fail and health endpoint works', async () => {
   const health = await fetch(`${victimUrl}/health`);
   assert.deepEqual(await health.json(), { status: 'ok', service: 'csrf-lab' });
 });
+
+test('public victim and attacker services use their HTTPS origins and a cross-site cookie', async () => {
+  const origins = {
+    publicVictimOrigin: 'https://victim.example.org/',
+    publicAttackerOrigin: 'https://attacker.example.net/',
+  };
+  const publicVictim = createCsrfLabServers(origins);
+  const publicAttacker = createCsrfLabServers(origins);
+  await publicVictim.listen({ victimPort: 0, mode: 'victim' });
+  await publicAttacker.listen({ attackerPort: 0, mode: 'attacker' });
+  try {
+    const victimLocal = 'http://127.0.0.1:' + publicVictim.victim.address().port;
+    const attackerLocal = 'http://127.0.0.1:' + publicAttacker.attacker.address().port;
+    const attackerHealth = await fetch(attackerLocal + '/health');
+    assert.deepEqual(await attackerHealth.json(), { status: 'ok', service: 'csrf-lab-attacker' });
+    const login = await fetch(victimLocal + '/login', { method: 'POST' });
+    assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=None; Secure/);
+    const victimPage = await fetch(victimLocal, { headers: { Cookie: login.headers.get('set-cookie').split(';')[0] } });
+    assert.match(await victimPage.text(), /https:\/\/attacker\.example\.net\//);
+    const attack = await fetch(attackerLocal + '/attack?mode=vulnerable&email=attacker%40evil.example');
+    assert.match(await attack.text(), /https:\/\/victim\.example\.org\/vulnerable\/account\/email/);
+    assert.match(attack.headers.get('content-security-policy'), /form-action https:\/\/victim\.example\.org/);
+  } finally {
+    await Promise.all([publicVictim.close(), publicAttacker.close()]);
+  }
+});
+
+test('a new public service stays healthy while its HTTPS origins are being configured', async () => {
+  const pending = createCsrfLabServers({ publicVictimOrigin: '', publicAttackerOrigin: '' });
+  await pending.listen({ victimPort: 0, mode: 'victim' });
+  try {
+    const localAddress = 'http://127.0.0.1:' + pending.victim.address().port;
+    assert.equal((await fetch(localAddress + '/health')).status, 200);
+    const page = await fetch(localAddress);
+    assert.equal(page.status, 503);
+    assert.match(await page.text(), /CSRF_LAB_VICTIM_ORIGIN/);
+  } finally {
+    await pending.close();
+  }
+});

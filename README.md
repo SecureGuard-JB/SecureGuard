@@ -61,7 +61,7 @@ CSRF 미션의 **가짜 계정 사이트 열기** 또는 `http://127.0.0.1:4100/
 
 기본 포트가 사용 중이라면 `CSRF_LAB_VICTIM_PORT`와 `CSRF_LAB_ATTACKER_PORT` 환경 변수를 설정할 수 있습니다. 메인 사이트의 개발 모드 링크는 기본 피해 사이트 주소(4100)를 가리킵니다. 포트를 바꾸면 `NEXT_PUBLIC_CSRF_LAB_URL`도 피해 사이트의 전체 주소로 설정하고 메인 개발 서버를 다시 시작하세요.
 
-공개 배포에는 공격자와 피해 사이트가 실제로 접근 가능한 별도 HTTPS 출처, 세션을 유지하는 Node 호스팅이 필요합니다. 단일 포트만 제공하는 Vercel 함수에 이 두 포트 서버를 그대로 올릴 수는 없습니다. 공개 서버가 준비되면 메인 사이트에 `NEXT_PUBLIC_CSRF_LAB_URL=https://피해-실습-서버-주소/`를 설정하고 다시 빌드하세요. 실습 서버는 가짜 데이터만 다루지만 의도적으로 취약하므로 메인 서비스의 계정과 데이터베이스를 연결하지 마세요.
+공개 배포에는 공격자와 피해 사이트가 실제로 접근 가능한 별도 HTTPS 출처, 세션을 유지하는 Node 호스팅이 필요합니다. 단일 포트만 제공하는 서비스에는 `CSRF_LAB_MODE=victim`과 `CSRF_LAB_MODE=attacker`로 두 서비스를 만들 수 있습니다. 두 서비스 모두 `CSRF_LAB_VICTIM_ORIGIN`과 `CSRF_LAB_ATTACKER_ORIGIN`에 정확한 공개 출처를 설정해야 합니다. 공개 HTTPS 배포에서는 교차 사이트 POST 실습을 위해 가짜 세션 쿠키에 `SameSite=None; Secure`를 사용합니다. 브라우저가 교차 사이트 쿠키를 차단하는 환경에서는 공격이 로그인 상태로 전달되지 않을 수 있습니다. 실습 서버는 가짜 데이터만 다루지만 의도적으로 취약하므로 메인 서비스의 계정과 데이터베이스를 연결하지 마세요.
 
 ## XSS 실제 게시판 서버 실습
 
@@ -75,4 +75,29 @@ npm.cmd run lab:xss
 
 댓글을 실행하는 프레임은 `sandbox="allow-scripts"`와 응답의 CSP `sandbox allow-scripts`로 격리되어 있습니다. 실제 계정 쿠키, MongoDB, 메인 사이트의 저장소에 접근하지 않습니다. 외부 네트워크 요청도 CSP로 차단합니다. 이 실습의 댓글은 재시작하면 사라지며, 실습 결과는 메인 미션 점수와 자동 동기화되지 않습니다.
 
-공개 배포를 하려면 이 Node 서버를 별도의 지속 실행 서비스에 올리고 메인 사이트에 `NEXT_PUBLIC_XSS_LAB_URL=https://배포된-실습-서버-주소/`를 설정해 다시 빌드해야 합니다. 로컬 서버 주소를 공개 사이트의 실습 주소로 설정하지 마세요.
+공개 배포를 하려면 이 Node 서버를 별도 서비스에 올리고 `XSS_LAB_ORIGIN`에 그 서비스의 공개 HTTPS 출처를 설정해야 합니다. 그렇지 않으면 댓글 저장 요청의 Origin 검사가 거부됩니다. `HOST=0.0.0.0`과 호스팅 서비스의 `PORT`로 리슨합니다. 메인 사이트에는 `NEXT_PUBLIC_XSS_LAB_URL`을 설정하고 다시 빌드하세요. 로컬 서버 주소를 공개 사이트의 실습 주소로 설정하지 마세요.
+
+## Render에 실습 서버 배포하기
+
+이 저장소의 `render.yaml`은 SQL, XSS, CSRF 피해 사이트, CSRF 공격자 사이트를 **서로 다른 네 개의 웹 서비스**로 만듭니다. [Render Blueprint 안내](https://render.com/docs/infrastructure-as-code)에 따라 Render 대시보드의 **New → Blueprint**에서 이 GitHub 저장소와 `render.yaml`을 선택하세요. 각 웹 서비스에 자동으로 부여된 `https://...onrender.com` 주소를 서비스 화면에서 확인합니다. 별도 도메인을 구매할 필요는 없습니다.
+
+Blueprint는 Render가 제공하는 `RENDER_EXTERNAL_URL`을 참조해 실습 서버의 공개 주소를 환경변수에 자동으로 넣습니다. 별도 서비스를 수동으로 만드는 경우에만 아래 값을 Render의 **Environment**에 입력하세요. 출처 값은 `https://호스트명` 형태입니다.
+
+| 서비스 | 환경변수 |
+| --- | --- |
+| SQL | `SQL_LAB_ALLOWED_ORIGINS=https://secure-guard-sigma.vercel.app` (`render.yaml`에 기본값 포함) |
+| XSS | `XSS_LAB_ORIGIN=https://XSS-서비스-주소` (Blueprint가 자동 설정) |
+| CSRF 피해 사이트 | `CSRF_LAB_MODE=victim`, `CSRF_LAB_VICTIM_ORIGIN=https://피해-사이트-주소`, `CSRF_LAB_ATTACKER_ORIGIN=https://공격자-사이트-주소` (Blueprint가 자동 설정) |
+| CSRF 공격자 사이트 | `CSRF_LAB_MODE=attacker`, 위와 같은 두 공개 출처 (Blueprint가 자동 설정) |
+
+CSRF 두 서비스의 공개 출처가 설정되지 않으면 상태 확인 주소(`/health`)만 200을 반환하고 실습 화면에는 설정 중(503)이 표시됩니다. XSS도 `XSS_LAB_ORIGIN`이 있어야 댓글을 저장할 수 있습니다. Blueprint 배포 후 서비스별 `/health`가 200인지 확인한 뒤 XSS 댓글 저장과 CSRF 데모 로그인을 직접 확인하세요.
+
+마지막으로 메인 **Vercel 프로젝트 → Settings → Environment Variables**의 Production 환경에 다음 세 값을 설정하고 **새로 배포**하세요. 그러면 미션 화면의 실습 서버 버튼이 나타납니다. `NEXT_PUBLIC_` 값은 빌드할 때 브라우저 코드에 포함되므로 기존 배포에는 나중에 입력한 값이 적용되지 않습니다.
+
+```text
+NEXT_PUBLIC_SQL_LAB_URL=https://SQL-서비스-주소/
+NEXT_PUBLIC_XSS_LAB_URL=https://XSS-서비스-주소/
+NEXT_PUBLIC_CSRF_LAB_URL=https://CSRF-피해-사이트-주소/
+```
+
+Render 무료 웹 서비스는 일정 시간 사용하지 않으면 잠들고, 다시 열릴 때 시작 시간이 걸립니다. 재시작하면 XSS 댓글과 CSRF 가짜 로그인 상태도 초기화됩니다. CSRF는 브라우저가 교차 사이트 쿠키를 막는 경우 HTTP 401로 보일 수 있으므로, 공개 실습 전 사용하는 브라우저에서 요청 흐름을 확인하세요. 실습 서버에는 `MONGODB_URI`와 `AUTH_SECRET`을 설정하지 않습니다.

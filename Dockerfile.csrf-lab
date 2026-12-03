@@ -1,0 +1,10 @@
+FROM node:24-alpine
+
+WORKDIR /app
+COPY scripts/csrf-lab-server.mjs ./scripts/
+
+ENV HOST=0.0.0.0
+EXPOSE 4100
+EXPOSE 4101
+USER node
+CMD ["node", "scripts/csrf-lab-server.mjs"]
