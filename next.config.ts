@@ -6,14 +6,16 @@ import type { NextConfig } from "next";
 // compile SQLite (sql.js WebAssembly) in the browser; it does not allow eval() of JavaScript.
 // upgrade-insecure-requests only on Vercel (HTTPS), so a local `next start` over http keeps working.
 const isDev = process.env.NODE_ENV === "development";
-const sqlLabUrl = process.env.NEXT_PUBLIC_SQL_LAB_URL || (isDev ? "http://127.0.0.1:4000/" : "");
+const defaultSqlLabUrl = isDev ? "http://127.0.0.1:4000/" : "https://secureguard-jb-sql-lab.onrender.com/";
+const sqlLabUrl = process.env.NEXT_PUBLIC_SQL_LAB_URL?.trim() || defaultSqlLabUrl;
 let sqlLabOrigin = "";
 try {
   const parsed = new URL(sqlLabUrl);
   const supported = parsed.protocol === "https:" || (isDev && parsed.protocol === "http:");
   const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
   if (supported && (isDev || !localOnly)) sqlLabOrigin = parsed.origin;
-} catch { /* No separate lab URL configured in this environment. */ }
+} catch { /* Use the public lab when an override is malformed. */ }
+if (!sqlLabOrigin && !isDev) sqlLabOrigin = new URL(defaultSqlLabUrl).origin;
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,

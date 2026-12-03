@@ -27,7 +27,7 @@ docker build -f Dockerfile.sql-lab -t secureguard-sql-lab .
 docker run --rm -p 4000:4000 secureguard-sql-lab
 ```
 
-메인 사이트 배포 환경에 다음 값을 추가하고 **메인 사이트를 다시 빌드·배포**하세요. 공개 주소가 없으면 배포 사이트에는 실습 서버 링크 대신 설정 안내가 표시됩니다.
+현재 배포는 Render의 공개 SQL 실습 서버 주소를 기본값으로 사용합니다. 다른 서버로 바꾸려면 메인 사이트 배포 환경에 다음 값을 추가하고 **메인 사이트를 다시 빌드·배포**하세요.
 
 `https://secure-guard-sigma.vercel.app/`처럼 공개된 사이트에서 `http://127.0.0.1:4000/`을 실습 서버 주소로 쓰면 방문자 각자의 컴퓨터를 가리킵니다. 로컬 서버는 배포 사이트의 공용 실습 대상으로 사용할 수 없습니다. 별도 서비스에 LABDESK를 배포하고 실제 공개 HTTPS 주소를 넣어야 합니다.
 
@@ -75,7 +75,7 @@ npm.cmd run lab:xss
 
 댓글을 실행하는 프레임은 `sandbox="allow-scripts"`와 응답의 CSP `sandbox allow-scripts`로 격리되어 있습니다. 실제 계정 쿠키, MongoDB, 메인 사이트의 저장소에 접근하지 않습니다. 외부 네트워크 요청도 CSP로 차단합니다. 이 실습의 댓글은 재시작하면 사라지며, 실습 결과는 메인 미션 점수와 자동 동기화되지 않습니다.
 
-공개 배포를 하려면 이 Node 서버를 별도 서비스에 올리고 `XSS_LAB_ORIGIN`에 그 서비스의 공개 HTTPS 출처를 설정해야 합니다. 그렇지 않으면 댓글 저장 요청의 Origin 검사가 거부됩니다. `HOST=0.0.0.0`과 호스팅 서비스의 `PORT`로 리슨합니다. 메인 사이트에는 `NEXT_PUBLIC_XSS_LAB_URL`을 설정하고 다시 빌드하세요. 로컬 서버 주소를 공개 사이트의 실습 주소로 설정하지 마세요.
+공개 배포를 하려면 이 Node 서버를 별도 서비스에 올리고 `XSS_LAB_ORIGIN`에 그 서비스의 공개 HTTPS 출처를 설정해야 합니다. 그렇지 않으면 댓글 저장 요청의 Origin 검사가 거부됩니다. `HOST=0.0.0.0`과 호스팅 서비스의 `PORT`로 리슨합니다. 현재 Render 주소는 메인 사이트의 기본값이며, 다른 서버를 쓰려면 `NEXT_PUBLIC_XSS_LAB_URL`을 설정하고 다시 빌드하세요. 로컬 서버 주소를 공개 사이트의 실습 주소로 설정하지 마세요.
 
 ## Render에 실습 서버 배포하기
 
@@ -92,7 +92,7 @@ Blueprint는 Render가 제공하는 `RENDER_EXTERNAL_URL`을 참조해 실습 �
 
 CSRF 두 서비스의 공개 출처가 설정되지 않으면 상태 확인 주소(`/health`)만 200을 반환하고 실습 화면에는 설정 중(503)이 표시됩니다. XSS도 `XSS_LAB_ORIGIN`이 있어야 댓글을 저장할 수 있습니다. Blueprint 배포 후 서비스별 `/health`가 200인지 확인한 뒤 XSS 댓글 저장과 CSRF 데모 로그인을 직접 확인하세요.
 
-마지막으로 메인 **Vercel 프로젝트 → Settings → Environment Variables**의 Production 환경에 다음 세 값을 설정하고 **새로 배포**하세요. 그러면 미션 화면의 실습 서버 버튼이 나타납니다. `NEXT_PUBLIC_` 값은 빌드할 때 브라우저 코드에 포함되므로 기존 배포에는 나중에 입력한 값이 적용되지 않습니다.
+메인 사이트는 아래 네 서비스 중 SQL, XSS, CSRF 피해 사이트의 현재 Render 주소를 배포 기본값으로 사용합니다. 같은 GitHub 브랜치에서 Vercel이 다시 빌드하면 세 미션의 실습 서버 버튼이 나타납니다. Render 서비스 이름이나 주소를 바꾼 경우에만 메인 **Vercel 프로젝트 → Settings → Environment Variables**의 Production 환경에 다음 세 값을 설정하고 **새로 배포**하세요. `NEXT_PUBLIC_` 값은 빌드할 때 브라우저 코드에 포함됩니다.
 
 ```text
 NEXT_PUBLIC_SQL_LAB_URL=https://SQL-서비스-주소/

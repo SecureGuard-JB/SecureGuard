@@ -13,37 +13,27 @@ import { isPatchable } from '@/lib/sandbox';
 import { SandboxPreview, SandboxResult, XssFrame } from './Sandbox';
 import { CsrfPrimer, CsrfRequestFlow } from './CsrfFlow';
 
-function sqlLabTarget() {
-  const configured = process.env.NEXT_PUBLIC_SQL_LAB_URL?.trim();
-  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4000/' : '';
+function labTarget(configured: string | undefined, local: string, published: string) {
+  const fallback = process.env.NODE_ENV === 'development' ? local : published;
   try {
-    const url = new URL(configured);
-    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    const url = new URL(configured?.trim() || fallback);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return fallback;
+    if (process.env.NODE_ENV !== 'development' &&
+        (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return fallback;
     return url.href;
-  } catch { return ''; }
+  } catch { return fallback; }
+}
+
+function sqlLabTarget() {
+  return labTarget(process.env.NEXT_PUBLIC_SQL_LAB_URL, 'http://127.0.0.1:4000/', 'https://secureguard-jb-sql-lab.onrender.com/');
 }
 
 function csrfLabTarget() {
-  const configured = process.env.NEXT_PUBLIC_CSRF_LAB_URL?.trim();
-  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4100/' : '';
-  try {
-    const url = new URL(configured);
-    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-    return url.href;
-  } catch { return ''; }
+  return labTarget(process.env.NEXT_PUBLIC_CSRF_LAB_URL, 'http://127.0.0.1:4100/', 'https://secureguard-jb-csrf-victim.onrender.com/');
 }
 
 function xssLabTarget() {
-  const configured = process.env.NEXT_PUBLIC_XSS_LAB_URL?.trim();
-  if (!configured) return process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4200/' : '';
-  try {
-    const url = new URL(configured);
-    if (process.env.NODE_ENV !== 'development' && (url.protocol !== 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return '';
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
-    return url.href;
-  } catch { return ''; }
+  return labTarget(process.env.NEXT_PUBLIC_XSS_LAB_URL, 'http://127.0.0.1:4200/', 'https://secureguard-jb-xss-lab.onrender.com/');
 }
 
 /** Step titles, purpose and concrete actions shown at the top of each step. */
