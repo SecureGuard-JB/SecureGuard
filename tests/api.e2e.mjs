@@ -228,3 +228,35 @@ test('defense by writing code: the patch API runs the learner code and can verif
   assert.equal(r.data.report.held, true); assert.equal(r.data.verified.defense, true);
   assert.equal(r.data.stats.defenseFirstTry, false, 'second check: no first-try bonus');
 });
+
+test('rate limits cannot be dodged by spoofed address headers or by dropping the guest cookie', { skip }, async () => {
+  const codes = {};
+  for (let i = 0; i < 14; i++) {
+    const res = await fetch(`${BASE}/api/wargame/submit`, { method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': `203.0.113.${i + 1}`, 'x-real-ip': `198.51.100.${i + 1}` }, // no cookie: a fresh guest every time
+      body: JSON.stringify({ missionId: 'csrf', flag: 'SG{aaaa_bbbb}' }) });
+    codes[res.status] = (codes[res.status] ?? 0) + 1;
+  }
+  assert.ok(codes[429] >= 1, `the 8/min limit must hold: ${JSON.stringify(codes)}`);
+  assert.ok((codes[409] ?? 0) <= 8, `at most 8 requests get through: ${JSON.stringify(codes)}`);
+});
+
+test('inventing mission names does not give a fresh submit limit', { skip }, async () => {
+  await new Promise(r => setTimeout(r, 61_000)); // let the previous test's window pass
+  const codes = {};
+  for (let i = 0; i < 50; i++) {
+    const res = await fetch(`${BASE}/api/wargame/submit`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE },
+      body: JSON.stringify({ missionId: `made-up-${i}`, flag: 'SG{aaaa_bbbb}' }) });
+    codes[res.status] = (codes[res.status] ?? 0) + 1;
+  }
+  assert.ok(codes[429] >= 10, `the per-address ceiling (40/min) must apply: ${JSON.stringify(codes)}`);
+});
+
+test('service basics: health check, no account ids or full names on the public board', { skip }, async () => {
+  const health = await fetch(`${BASE}/api/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true });
+  assert.equal(health.headers.get('cache-control'), 'no-store');
+  const board = await (await fetch(`${BASE}/api/notices`)).json();
+  for (const n of board.notices ?? []) { assert.equal(n.authorId, undefined, 'account ids are not public'); assert.match(n.author, /^.\*\*$/, 'names are masked for everyone else'); }
+});

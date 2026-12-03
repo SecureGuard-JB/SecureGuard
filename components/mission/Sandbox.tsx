@@ -57,7 +57,7 @@ function SandboxPreviewInner({ sandbox, input, serverUrl }: { sandbox: SqlSandbo
   if (sandbox.kind === 'html') return <section className="gm-sbx gm-sbx-preview" aria-label="피해자 브라우저 미리보기">
     <header className="gm-sbx-head"><h3>피해자 브라우저 미리보기 <span className="gm-small">격리된 iframe에서 실제 실행</span></h3>
       <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim()} onClick={() => setFrame(input)}>이 댓글을 피해자 화면에 그려 보기</button></header>
-    <p className="gm-small">취약한 페이지처럼 댓글을 HTML로 그립니다. 스크립트는 실제로 실행되지만, 이 사이트와 분리된 출처라서 진짜 쿠키·저장소에는 접근할 수 없고 가짜 쿠키만 보입니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 눌러야 받습니다.</p>
+    <p className="gm-small">취약한 페이지처럼 댓글을 HTML로 그립니다. 스크립트는 실제로 실행되지만, 이 사이트와 분리된 출처라서 진짜 쿠키·저장소에는 접근할 수 없고 가짜 쿠키만 보입니다. 판정과 FLAG는 ‘공격 실행’을 눌러야 받습니다.</p>
     {frame !== null && <XssFrame key={frame} sandbox={sandbox} input={frame} secure={false} />}
   </section>;
 
@@ -68,7 +68,7 @@ function SandboxPreviewInner({ sandbox, input, serverUrl }: { sandbox: SqlSandbo
     try {
       const result = sb.kind === 'sql' ? runSql(await loadBrowserSql(), sb, input, false) : sb.kind === 'race' ? await runRace(sb, input, false) : runNoSql(sb, input, false);
       setRun({ input, result });
-    } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 시뮬레이션 실행’으로 서버에서 실행할 수 있습니다.'); }
+    } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 실행’으로 서버에서 실행할 수 있습니다.'); }
     finally { setBusy(false); }
   }
   async function tryServer() {
@@ -106,7 +106,7 @@ function SandboxPreviewInner({ sandbox, input, serverUrl }: { sandbox: SqlSandbo
         <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || busy} onClick={() => { void tryIt(); }}>{busy ? '준비 중…' : '브라우저에서 실행'}</button>
         {sb.kind === 'sql' && serverUrl && <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || input.length > 300 || serverBusy} onClick={() => { void tryServer(); }}>{serverBusy ? '서버 요청 중…' : '실습 서버에서 실행'}</button>}
       </div></header>
-    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
+    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
     {sb.kind === 'sql' && serverUrl && <p className="gm-small">실습 서버에서 실행하면 같은 아이디를 별도 LABDESK 서버의 POST /login으로 직접 보내 HTTP 응답을 확인합니다. 이 요청은 점수와 FLAG에 반영되지 않습니다.</p>}
     {sb.kind === 'sql' && serverUrl && input.length > 300 && <p className="form-error">실습 서버에는 300자 이하의 아이디만 보낼 수 있습니다.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}

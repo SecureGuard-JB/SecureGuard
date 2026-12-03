@@ -49,7 +49,7 @@ function xssLabTarget() {
 /** Step titles, purpose and concrete actions shown at the top of each step. */
 export const STEPS = [
   { name: '이해하기', guide: '이번 미션에서 무엇을 배우는지 파악하는 단계입니다.', actions: ['아래 설명을 위에서부터 읽으세요.', '준비되면 ‘실습 시작’을 누르세요.'] },
-  { name: '실습하기', guide: '보안 검증이 빠진 서버를 상대로 직접 공격 입력을 만들어 보는 단계입니다.', actions: ['입력란에 값을 넣고, “서버가 받는 모습”에서 입력이 어디에 들어가는지 보세요.', '결과를 예상해 본 뒤 ‘공격 시뮬레이션 실행’을 누르세요.', '실패하면 입력을 바꿔 다시 시도하세요.'] },
+  { name: '실습하기', guide: '보안 검증이 빠진 서버를 상대로 직접 공격 입력을 만들어 보는 단계입니다.', actions: ['입력란에 값을 넣고, “서버가 받는 모습”에서 입력이 어디에 들어가는지 보세요.', '결과를 예상해 본 뒤 ‘공격 실행’을 누르세요.', '실패하면 입력을 바꿔 다시 시도하세요.'] },
   { name: '결과 관찰하기', guide: '실행 결과를 읽고, 왜 그런 결과가 나왔는지 이해하는 단계입니다.', actions: ['판정과 입력한 값을 확인하세요.', '“확인할 것” 목록을 하나씩 살펴보세요.', '공격이 성공했다면 ‘직접 방어하기’를 누르세요.'] },
   { name: '방어하기', guide: '직접 방어책을 골라 서버를 고치고, 내 공격·변형 공격·정상 요청으로 검증하는 단계입니다.', actions: ['방어책 목록에서 필요한 것을 고르세요.', '‘패치 적용 후 재공격’을 눌러 세 가지 테스트 결과를 보세요.', '실패한 테스트가 있으면 방어책을 고쳐 다시 검증하세요.', '모두 통과하면 코드 차이를 보고 질문에 답하세요.'] },
   { name: 'FLAG 제출 및 완료', guide: 'FLAG를 제출해 미션 해결을 인증하고, 배운 내용을 정리하는 단계입니다.', actions: ['결과 데이터에서 SG{…} 형식의 FLAG를 찾으세요.', 'FLAG를 입력하고 ‘FLAG 제출’을 누르세요.'] },
@@ -142,7 +142,7 @@ export function PracticeStep({ lab, lesson, guided, session, record, go, openHel
         <label><input type="radio" name={`gm-predict-${lab.id}`} checked={prediction === 'safe'} onChange={() => setPrediction('safe')} /> 정상 요청으로 처리될 것이다</label>
       </fieldset>
       <div className="gm-bench-actions">
-        <button className="btn btn-primary gm-cta" disabled={!input.trim() || busy !== ''}>{busy === 'run' ? '판정 중…' : '공격 시뮬레이션 실행'}</button>
+        <button className="btn btn-primary gm-cta" disabled={!input.trim() || busy !== ''}>{busy === 'run' ? '판정 중…' : '공격 실행'}</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setInput(lab.normal)}>정상 입력 넣기</button>
       </div>
     </form>

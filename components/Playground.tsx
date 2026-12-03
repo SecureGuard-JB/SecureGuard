@@ -14,7 +14,7 @@ const GUEST_WARGAME_KEY = 'secureguard-guest-wargame';
 type Tab = 'dashboard' | 'missions' | 'guide' | 'report' | 'ranking' | 'notices';
 type Lab = PublicMission;
 type Records = Record<string, MissionRecord>;
-type Notice = { _id: string; title: string; content: string; author: string; authorId: string; createdAt: string };
+type Notice = { _id: string; title: string; content: string; author: string; authorId?: string; createdAt: string };
 type Attempt = { missionId: string; kind: 'attack' | 'defense' | 'submit'; success: boolean; input: string; createdAt: string };
 type RankingRow = { rank: number; name: string; score: number; solved: number; me: boolean };
 type MissionStat = { missionId: string; attacks: number; attackSuccess: number; defenses: number; defenseSuccess: number; submits: number; solves: number; players: number; solvers: number };
@@ -146,14 +146,14 @@ export default function Playground({ user, missions, missionError }: { user: { n
     <div className="main">
       <header className="topbar">
         <nav className="crumbs" aria-label="현재 위치"><span>SecureGuard</span><span aria-hidden="true">/</span>{activeLab && tab === 'missions' ? <><button className="link-btn" onClick={() => setSelected(null)}>{crumb}</button><span aria-hidden="true">/</span><span aria-current="page">Mission {activeLab.number}</span></> : <span aria-current="page">{crumb}</span>}</nav>
-        <div className="topbar-right"><span className="topbar-note">로컬 시뮬레이션 · 실제 공격 요청 없음</span></div>
+        <div className="topbar-right"><span className="topbar-note">가짜 데이터 환경에서 실제 실행 · 실제 서비스에는 영향 없음</span></div>
       </header>
 
       <main className="content">
         {message && <div className="toast" role="status">{message}<button className="btn btn-ghost btn-sm" onClick={() => setMessage('')} aria-label="알림 닫기">닫기</button></div>}
 
         {tab === 'dashboard' && <>
-          <PageHeader eyebrow="OWASP Top 10:2025 · 워게임" title={`${user?.name ?? '게스트'}님의 학습 현황`} description="미션을 골라 공격으로 취약점을 확인하고, 방어 코드로 막히는 것까지 비교하세요. 모든 실습은 브라우저와 서버의 규칙 기반 시뮬레이션입니다." />
+          <PageHeader eyebrow="OWASP Top 10:2025 · 워게임" title={`${user?.name ?? '게스트'}님의 학습 현황`} description="미션을 골라 공격으로 취약점을 확인하고, 방어 코드로 막히는 것까지 비교하세요. 모든 실습은 가짜 데이터만 있는 일회용 환경에서 실제로 실행되며, 실제 서비스에는 영향을 주지 않습니다." />
           <section className="summary" aria-label="학습 요약">
             <dl className="summary-figures">
               <div><dt>완료한 미션</dt><dd><b>{completed.length}</b><span>/ {missions.length}</span></dd></div>
@@ -319,7 +319,7 @@ export default function Playground({ user, missions, missionError }: { user: { n
             <section className="notice-list" aria-label="게시글 목록">
               <article className="notice-pinned"><span className="notice-meta">공지 · SecureGuard</span><h2>시큐어가드 실습실에 오신 것을 환영합니다.</h2><p>미션에서 공격 모드와 방어 모드를 비교하고, 유출 데이터에서 찾은 FLAG를 제출하면 학습 리포트에 기록됩니다. 실습용 입력만 사용하고 개인정보나 실제 비밀번호는 입력하지 마세요.</p></article>
               {noticeError && <p className="fine" role="status">{noticeError}</p>}
-              {notices.map(notice => <article key={notice._id}><span className="notice-meta">{notice.author} · {new Date(notice.createdAt).toLocaleDateString('ko-KR')}</span><h2>{notice.title}</h2><p>{notice.content}</p>{user?.id === notice.authorId && <div className="notice-actions"><button className="btn btn-secondary btn-sm" onClick={() => setEditing(notice)}>수정</button><button className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { void deleteNotice(notice._id); }}>삭제</button></div>}</article>)}
+              {notices.map(notice => <article key={notice._id}><span className="notice-meta">{notice.author} · {new Date(notice.createdAt).toLocaleDateString('ko-KR')}</span><h2>{notice.title}</h2><p>{notice.content}</p>{user?.isAdmin && user.id !== notice.authorId && <div className="notice-actions"><button className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { void deleteNotice(notice._id); }}>관리자 삭제</button></div>}{user?.id === notice.authorId && <div className="notice-actions"><button className="btn btn-secondary btn-sm" onClick={() => setEditing(notice)}>수정</button><button className="btn btn-ghost btn-sm" disabled={saving} onClick={() => { void deleteNotice(notice._id); }}>삭제</button></div>}</article>)}
               {!notices.length && <p className="empty">첫 번째 학습 노트를 남겨보세요.</p>}
             </section>
             <form key={editing?._id ?? 'new'} className="notice-form" onSubmit={async event => { event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); setSaving(true); setNoticeError(''); try { const response = await fetch('/api/notices', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editing?._id, title: data.get('title'), content: data.get('content') }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error); setNotices(old => editing ? old.map(n => n._id === editing._id ? body.notice : n) : [body.notice, ...old]); setEditing(null); form.reset(); } catch (error) { setNoticeError(error instanceof Error ? error.message : '저장 실패'); } finally { setSaving(false); } }}>

@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { connection } from 'next/server';
 import { missionsConfigured } from '@/lib/db';
 import { recentAttempts } from '@/lib/attempt-log';
@@ -17,5 +18,5 @@ export async function GET(request: Request) {
   try {
     const owner = userId ? ownerForUser(userId) : ownerForGuest(readGuestState(request).id);
     return json({ logs: await recentAttempts(owner) });
-  } catch { return json({ error: '시도 기록을 불러오지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/logs', error); return json({ error: '시도 기록을 불러오지 못했습니다.' }, 503); }
 }

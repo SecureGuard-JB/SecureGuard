@@ -42,8 +42,6 @@ export function missionStatsPipeline() {
 
 /** "박다혜" → "박*혜", "Kim" → "K*m", "이수" → "이*". Names on the public ranking are masked. */
 export function maskName(name: string) {
-  const chars = [...(name || '학습자').trim()];
-  if (chars.length <= 1) return `${chars[0] ?? '?'}*`;
-  if (chars.length === 2) return `${chars[0]}*`;
-  return `${chars[0]}${'*'.repeat(Math.min(chars.length - 2, 5))}${chars[chars.length - 1]}`;
+  // First letter only and a fixed number of stars, so neither the rest of the name nor its length is shown.
+  return `${[...(name || '학습자').trim()][0] ?? '?'}**`;
 }

@@ -90,8 +90,32 @@ export function guestCookieHeader(request: Request, state: GuestState) {
   return `${GUEST_COOKIE}=${encodeGuestState(state)}; Path=/api/wargame; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}${https ? '; Secure' : ''}`;
 }
 
+/** An IPv6 address reduced to its /64 prefix (one subscriber owns a whole /64, so it cannot be used to dodge limits). */
+function ipv6Prefix(ip: string) {
+  const [head, tail = ''] = ip.split('::');
+  const left = head ? head.split(':') : [];
+  const right = ip.includes('::') && tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map(g => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+/**
+ * The caller's address for rate limiting. A client can write any X-Forwarded-For it likes, so
+ * on Vercel only the headers Vercel sets itself are used. Elsewhere forwarded headers are
+ * ignored (everyone shares one key) unless TRUST_PROXY=1 says a reverse proxy sits in front;
+ * then the right-most entry (added by that proxy) is used, never the client-controlled left side.
+ */
+export function clientIp(request: { headers: { get(name: string): string | null } }) {
+  const h = request.headers;
+  const forwarded = h.get('x-forwarded-for')?.split(',').map(s => s.trim()).filter(Boolean);
+  let raw: string;
+  if (process.env.VERCEL) raw = (h.get('x-vercel-forwarded-for') ?? h.get('x-real-ip') ?? '').split(',')[0].trim();
+  else if (process.env.TRUST_PROXY === '1') raw = forwarded?.at(-1) ?? h.get('x-real-ip') ?? '';
+  else return 'direct';
+  raw = raw.slice(0, 64);
+  if (!/^[0-9a-fA-F:.]+$/.test(raw)) return 'unknown';
+  return raw.includes(':') ? ipv6Prefix(raw) : raw;
+}
 export function clientKey(request: Request, userId?: string) {
   if (userId) return `u:${userId}`;
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return `ip:${forwarded || request.headers.get('x-real-ip') || 'local'}`;
+  return `ip:${clientIp(request)}`;
 }

@@ -1,10 +1,12 @@
+import { logServerError } from '@/lib/server-log';
 import { missionsConfigured } from '@/lib/db';
 import { evaluate } from '@/lib/mission-engine';
 import { MAX_PATCH } from '@/lib/sandbox';
 import { judgePatch } from '@/lib/sandbox-check';
 import { attackSucceeds } from '@/lib/sandbox-server';
 import { recordDefenseCheck } from '@/lib/defense-record';
-import { clientKey, rateLimit } from '@/lib/wargame-server';
+import { clientKey } from '@/lib/wargame-server';
+import { limitDurable } from '@/lib/rate-limit';
 import { findMission, json, parseJsonBody, sameOrigin, sessionUserId } from '@/lib/wargame-store';
 
 // Defense by writing code: on sql / nosql / html missions the learner rewrites the
@@ -22,7 +24,7 @@ export async function POST(request: Request) {
 
   let userId: string | null;
   try { userId = await sessionUserId(); } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
-  const limit = rateLimit(`sim:${clientKey(request, userId ?? undefined)}`, Date.now(), 60, 60_000);
+  const limit = await limitDurable(`sim:${clientKey(request, userId ?? undefined)}`, 60, 60_000);
   if (!limit.ok) return json({ error: `요청이 너무 많습니다. ${limit.retryAfter}초 후 다시 시도하세요.` }, 429, { 'Retry-After': String(limit.retryAfter) });
 
   try {
@@ -32,5 +34,5 @@ export async function POST(request: Request) {
     const report = await judgePatch(mission, input, code);
     if (!report) return json({ error: '이 미션은 코드 직접 수정을 지원하지 않습니다. 방어책을 골라 검증하세요.' }, 400);
     return recordDefenseCheck(request, userId, mission.missionId, input, report, null);
-  } catch { return json({ error: '패치 검증을 처리하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/patch', error); return json({ error: '패치 검증을 처리하지 못했습니다.' }, 503); }
 }

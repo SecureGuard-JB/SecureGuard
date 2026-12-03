@@ -37,7 +37,7 @@ test('data-driven engine judges exactly like the former hardcoded simulate()', (
       for (const defense of [false, true]) {
         const now = evaluate(m.rule, input, defense), old = legacySimulate(m.missionId, input, defense);
         const at = `${m.missionId} ${JSON.stringify(input)} defense=${defense}`;
-        assert.deepEqual({ ...now, output: '' }, { ...old, output: '' }, at);
+        assert.deepEqual({ ...now, output: '', detail: '' }, { ...old, output: '', detail: '' }, at); // the explanatory sentence was reworded on purpose
         assert.ok(now.output.startsWith(old.output), `${at}: output keeps the former text first`);
         compared++;
       }

@@ -103,10 +103,11 @@ test('sandbox shape validation', () => {
 });
 
 test('ranking masks names and pipelines have the expected shape', () => {
-  assert.equal(maskName('박다혜'), '박*혜');
-  assert.equal(maskName('이수'), '이*');
-  assert.equal(maskName('Christopher'), 'C*****r');
-  assert.equal(maskName(''), '학*자');
+  // only the first letter, with a fixed number of stars: neither the rest nor the length of the name shows
+  assert.equal(maskName('박다혜'), '박**');
+  assert.equal(maskName('이수'), '이**');
+  assert.equal(maskName('Christopher'), 'C**');
+  assert.equal(maskName(''), '학**');
   const ranking = rankingPipeline(5);
   assert.deepEqual(ranking.find(s => s.$limit), { $limit: 5 });
   assert.ok(ranking.some(s => s.$lookup?.from === 'users'));

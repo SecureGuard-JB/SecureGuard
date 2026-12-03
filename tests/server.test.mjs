@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { labs } from './helpers/seed.mjs';
 import { normalizeRecords } from '../lib/wargame.ts';
-import { encodeGuestState, decodeGuestState, readGuestState, guestCookieHeader, newGuestId, GUEST_COOKIE } from '../lib/wargame-server.ts';
+import { encodeGuestState, decodeGuestState, readGuestState, guestCookieHeader, newGuestId, GUEST_COOKIE, clientIp, clientKey } from '../lib/wargame-server.ts';
 import { parseJsonBody, sameOrigin, MAX_BODY_BYTES } from '../lib/http.ts';
 import * as ops from '../lib/wargame-db-ops.ts';
 
@@ -104,4 +104,41 @@ test('reading records keeps the first duplicate entry, matching positional updat
   const ids = labs.map(l => l.id);
   const records = normalizeRecords([{ missionId: 'xss', bestScore: 90 }, { missionId: 'xss', bestScore: 10 }], ids);
   assert.equal(records.xss.bestScore, 90);
+});
+
+/* ---------- Client address used for rate limits ---------- */
+const reqWith = headers => new Request('http://localhost/api/x', { headers });
+test('a forged X-Forwarded-For cannot choose the rate-limit key', () => {
+  const saved = { VERCEL: process.env.VERCEL, TRUST_PROXY: process.env.TRUST_PROXY };
+  try {
+    delete process.env.VERCEL;
+    // no proxy declared: forwarded headers are client-controlled and ignored
+    delete process.env.TRUST_PROXY;
+    assert.equal(clientIp(reqWith({ 'x-forwarded-for': '1.2.3.4' })), 'direct');
+    assert.equal(clientIp(reqWith({ 'x-forwarded-for': '5.6.7.8' })), 'direct');
+    // behind one declared proxy the right-most entry is the one the proxy appended; the left side is client-controlled
+    process.env.TRUST_PROXY = '1';
+    assert.equal(clientIp(reqWith({ 'x-forwarded-for': '1.1.1.1, 2.2.2.2, 203.0.113.5' })), '203.0.113.5');
+    assert.equal(clientIp(reqWith({ 'x-forwarded-for': '9.9.9.9, 203.0.113.5' })), clientIp(reqWith({ 'x-forwarded-for': '8.8.8.8, 203.0.113.5' })));
+    // on Vercel only the headers Vercel sets are trusted
+    process.env.VERCEL = '1';
+    assert.equal(clientIp(reqWith({ 'x-forwarded-for': '1.2.3.4', 'x-vercel-forwarded-for': '198.51.100.7' })), '198.51.100.7');
+    assert.equal(clientIp(reqWith({ 'x-real-ip': '198.51.100.9', 'x-forwarded-for': '1.2.3.4' })), '198.51.100.9');
+  } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+});
+
+test('client address is validated and IPv6 is reduced to its /64 so addresses cannot be rotated', () => {
+  delete process.env.VERCEL;
+  process.env.TRUST_PROXY = '1';
+  assert.equal(clientIp(reqWith({})), 'unknown');
+  assert.equal(clientIp(reqWith({ 'x-forwarded-for': '<script>alert(1)</script>' })), 'unknown');
+  assert.equal(clientIp(reqWith({ 'x-forwarded-for': 'a'.repeat(200) })), 'a'.repeat(64));
+  const a = clientIp(reqWith({ 'x-forwarded-for': '2001:db8:1:2:aaaa:bbbb:cccc:dddd' }));
+  const b = clientIp(reqWith({ 'x-forwarded-for': '2001:0db8:0001:0002:1111:2222:3333:4444' }));
+  assert.equal(a, b);
+  assert.notEqual(a, clientIp(reqWith({ 'x-forwarded-for': '2001:db8:1:3::1' })));
+  assert.equal(clientIp(reqWith({ 'x-forwarded-for': '2001:db8::1' })), clientIp(reqWith({ 'x-forwarded-for': '2001:db8::ffff' })));
+  assert.equal(clientKey(reqWith({}), 'user1'), 'u:user1');
+  assert.match(clientKey(reqWith({ 'x-forwarded-for': '203.0.113.5' })), /^ip:203\.0\.113\.5$/);
+  delete process.env.TRUST_PROXY;
 });

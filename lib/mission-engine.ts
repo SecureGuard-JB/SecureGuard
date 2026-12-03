@@ -145,7 +145,7 @@ export function evaluate(rule: MissionRule, input: string, defense: boolean): Si
   return {
     attacked, blocked,
     title: attacked ? '취약한 동작을 재현했습니다' : '정상 입력을 처리했습니다',
-    detail: '결과는 정해진 학습 규칙에 따른 시뮬레이션입니다. 실제 DB 쿼리나 공격 코드는 실행하지 않습니다.',
+    detail: '결과는 미션에 저장된 판정 규칙에 따른 값입니다.',
     output,
   };
 }
