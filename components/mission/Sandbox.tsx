@@ -54,7 +54,7 @@ function SandboxPreviewInner({ sandbox, input }: { sandbox: SqlSandbox | NoSqlSa
   if (sandbox.kind === 'html') return <section className="gm-sbx gm-sbx-preview" aria-label="피해자 브라우저 미리보기">
     <header className="gm-sbx-head"><h3>피해자 브라우저 미리보기 <span className="gm-small">격리된 iframe에서 실제 실행</span></h3>
       <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim()} onClick={() => setFrame(input)}>이 댓글을 피해자 화면에 그려 보기</button></header>
-    <p className="gm-small">취약한 페이지처럼 댓글을 HTML로 그립니다. 스크립트는 실제로 실행되지만, 이 사이트와 분리된 출처라서 진짜 쿠키·저장소에는 접근할 수 없고 가짜 쿠키만 보입니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 눌러야 받습니다.</p>
+    <p className="gm-small">취약한 페이지처럼 댓글을 HTML로 그립니다. 스크립트는 실제로 실행되지만, 이 사이트와 분리된 출처라서 진짜 쿠키·저장소에는 접근할 수 없고 가짜 쿠키만 보입니다. 판정과 FLAG는 ‘공격 실행’을 눌러야 받습니다.</p>
     {frame !== null && <XssFrame key={frame} sandbox={sandbox} input={frame} secure={false} />}
   </section>;
 
@@ -65,14 +65,14 @@ function SandboxPreviewInner({ sandbox, input }: { sandbox: SqlSandbox | NoSqlSa
     try {
       const result = sb.kind === 'sql' ? runSql(await loadBrowserSql(), sb, input, false) : sb.kind === 'race' ? await runRace(sb, input, false) : runNoSql(sb, input, false);
       setRun({ input, result });
-    } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 시뮬레이션 실행’으로 서버에서 실행할 수 있습니다.'); }
+    } catch { setError('브라우저에서 실습 DB를 준비하지 못했습니다. 아래 ‘공격 실행’으로 서버에서 실행할 수 있습니다.'); }
     finally { setBusy(false); }
   }
   const stale = run && run.input !== input;
   return <section className="gm-sbx gm-sbx-preview" aria-label="브라우저에서 먼저 실행해 보기">
     <header className="gm-sbx-head"><h3>브라우저에서 먼저 실행해 보기 <span className="gm-small">{PREVIEW[sandbox.kind].what} · 감점·기록 없음</span></h3>
       <button type="button" className="btn btn-secondary btn-sm" disabled={!input.trim() || busy} onClick={() => { void tryIt(); }}>{busy ? '준비 중…' : '이 입력으로 실행'}</button></header>
-    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 시뮬레이션 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
+    <p className="gm-small">취약한 코드를 이 브라우저 안의 일회용 {PREVIEW[sandbox.kind].place}에 그대로 실행합니다. 실제 서비스 DB에는 닿지 않습니다. 판정과 FLAG는 ‘공격 실행’을 누르면 서버가 같은 코드로 다시 실행해 결정합니다.</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {run && <div className={stale ? 'gm-sbx-stale' : undefined}>
       {stale && <p className="gm-small">입력이 바뀌었습니다. 다시 실행하면 결과가 갱신됩니다.</p>}

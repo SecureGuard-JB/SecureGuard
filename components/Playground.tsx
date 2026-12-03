@@ -146,14 +146,14 @@ export default function Playground({ user, missions, missionError }: { user: { n
     <div className="main">
       <header className="topbar">
         <nav className="crumbs" aria-label="현재 위치"><span>SecureGuard</span><span aria-hidden="true">/</span>{activeLab && tab === 'missions' ? <><button className="link-btn" onClick={() => setSelected(null)}>{crumb}</button><span aria-hidden="true">/</span><span aria-current="page">Mission {activeLab.number}</span></> : <span aria-current="page">{crumb}</span>}</nav>
-        <div className="topbar-right"><span className="topbar-note">로컬 시뮬레이션 · 실제 공격 요청 없음</span></div>
+        <div className="topbar-right"><span className="topbar-note">가짜 데이터 환경에서 실제 실행 · 실제 서비스에는 영향 없음</span></div>
       </header>
 
       <main className="content">
         {message && <div className="toast" role="status">{message}<button className="btn btn-ghost btn-sm" onClick={() => setMessage('')} aria-label="알림 닫기">닫기</button></div>}
 
         {tab === 'dashboard' && <>
-          <PageHeader eyebrow="OWASP Top 10:2025 · 워게임" title={`${user?.name ?? '게스트'}님의 학습 현황`} description="미션을 골라 공격으로 취약점을 확인하고, 방어 코드로 막히는 것까지 비교하세요. 모든 실습은 브라우저와 서버의 규칙 기반 시뮬레이션입니다." />
+          <PageHeader eyebrow="OWASP Top 10:2025 · 워게임" title={`${user?.name ?? '게스트'}님의 학습 현황`} description="미션을 골라 공격으로 취약점을 확인하고, 방어 코드로 막히는 것까지 비교하세요. 모든 실습은 가짜 데이터만 있는 일회용 환경에서 실제로 실행되며, 실제 서비스에는 영향을 주지 않습니다." />
           <section className="summary" aria-label="학습 요약">
             <dl className="summary-figures">
               <div><dt>완료한 미션</dt><dd><b>{completed.length}</b><span>/ {missions.length}</span></dd></div>
