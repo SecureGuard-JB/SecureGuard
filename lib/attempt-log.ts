@@ -2,6 +2,8 @@
 // Logging never breaks the request it belongs to: a failed write is ignored.
 import type { PipelineStage } from 'mongoose';
 import { AttemptLog, connectDB, Progress } from '@/lib/db';
+import { logServerError } from '@/lib/server-log';
+import { loadMissions } from '@/lib/missions';
 import { maskName, missionStatsPipeline, rankingPipeline } from '@/lib/stats-pipelines';
 
 const LOG_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -11,9 +13,12 @@ export type AttemptEntry = { missionId: string; kind: AttemptKind; success: bool
 
 export async function logAttempt(ownerKey: string, missionId: string, kind: AttemptKind, success: boolean, input: string) {
   try {
+    // The password mission asks for a password to crack: whatever was typed there may be a real one.
+    const mission = (await loadMissions()).find(m => m.missionId === missionId);
+    const text = mission?.sandbox?.kind === 'password' ? '' : input.slice(0, MAX_LOGGED_INPUT);
     await connectDB();
-    await AttemptLog.create({ ownerKey, missionId, kind, success, input: input.slice(0, MAX_LOGGED_INPUT), expiresAt: new Date(Date.now() + LOG_TTL_MS) });
-  } catch { /* logging is best-effort */ }
+    await AttemptLog.create({ ownerKey, missionId, kind, success, input: text, expiresAt: new Date(Date.now() + LOG_TTL_MS) });
+  } catch (error) { logServerError('attempt-log', error); /* logging is best-effort: the request itself still succeeds */ }
 }
 
 /** The owner's own most recent attempts (never anyone else's). */

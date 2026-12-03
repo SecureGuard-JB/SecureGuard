@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { missionsConfigured } from '@/lib/db';
 import { evaluate, judgeDefense } from '@/lib/mission-engine';
 import { clientKey } from '@/lib/wargame-server';
@@ -36,5 +37,5 @@ export async function POST(request: Request) {
     // Sandbox missions: once the defense holds, the patched (secure) code really runs the same input.
     const patched = report.held ? await runSandbox(mission, input, true) : null;
     return recordDefenseCheck(request, userId, mission.missionId, input, report, patched);
-  } catch { return json({ error: '방어 검증을 처리하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/defend', error); return json({ error: '방어 검증을 처리하지 못했습니다.' }, 503); }
 }

@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { missionsConfigured } from '@/lib/db';
 import type { MissionData } from '@/lib/mission-engine';
 import { MAX_HINTS } from '@/lib/wargame';
@@ -45,5 +46,5 @@ export async function POST(request: Request) {
     const record = await raiseHints(userId, mission.missionId, level);
     if (!record) return json({ error: '이전 단계 힌트를 먼저 확인하세요.' }, 400);
     return json({ ...hintPayload(mission, record.hintsUsed), stored: true });
-  } catch { return json({ error: '힌트 사용 기록을 저장하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/hint', error); return json({ error: '힌트 사용 기록을 저장하지 못했습니다.' }, 503); }
 }

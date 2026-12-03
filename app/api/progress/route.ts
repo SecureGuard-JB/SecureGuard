@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { auth } from '@/auth';
 import { databaseConfigured } from '@/lib/db';
 import { loadProgress } from '@/lib/wargame-store';
@@ -12,5 +13,5 @@ export async function GET() {
   try {
     const { records, completed } = await loadProgress(session.user.id);
     return Response.json({ completed, wargame: Object.values(records) });
-  } catch { return Response.json({ error: '학습 기록을 불러올 수 없습니다.' }, { status: 503 }); }
+  } catch (error) { logServerError('progress', error); return Response.json({ error: '학습 기록을 불러올 수 없습니다.' }, { status: 503 }); }
 }

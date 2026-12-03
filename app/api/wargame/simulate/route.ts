@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { missionsConfigured } from '@/lib/db';
 import { evaluate, type MissionData, type Simulation } from '@/lib/mission-engine';
 import { fillEvidence, flagForOwner, ownerForGuest, ownerForUser } from '@/lib/missions';
@@ -58,5 +59,5 @@ export async function POST(request: Request) {
     const evidence = attackSucceeded ? fillEvidence(mission, await flagForOwner(owner, mission), input, sandbox) : null;
     await logAttempt(owner, mission.missionId, 'attack', attackSucceeded, input);
     return json({ result, evidence, sandbox, attackSucceeded, verified: { attack: m.a, defense: m.d } }, 200, { 'Set-Cookie': guestCookieHeader(request, state) });
-  } catch { return json({ error: '실습 기록을 처리하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/simulate', error); return json({ error: '실습 기록을 처리하지 못했습니다.' }, 503); }
 }

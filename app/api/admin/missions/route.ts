@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { adminSession } from '@/lib/admin';
 import { connectDB, FlagInstance, Mission, missionsConfigured } from '@/lib/db';
 import { parseJsonBody, sameOrigin } from '@/lib/http';
@@ -17,7 +18,7 @@ async function guard(request: Request, write: boolean) {
     const admin = await adminSession();
     if (!admin) return json({ error: '관리자만 사용할 수 있습니다.' }, 403);
     return admin;
-  } catch { return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('admin/missions', error); return json({ error: '인증 상태를 확인하지 못했습니다.' }, 503); }
 }
 
 /** All missions including unpublished ones and answer fields (admins only). */
@@ -46,7 +47,7 @@ async function save(request: Request, create: boolean) {
     }
     invalidateMissions();
     return json({ mission }, create ? 201 : 200);
-  } catch { return json({ error: '미션을 저장하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('admin/missions', error); return json({ error: '미션을 저장하지 못했습니다.' }, 503); }
 }
 export async function POST(request: Request) { return save(request, true); }
 export async function PUT(request: Request) { return save(request, false); }
@@ -66,5 +67,5 @@ export async function DELETE(request: Request) {
     await FlagInstance.deleteMany({ missionId });
     invalidateMissions();
     return json({ deleted: missionId });
-  } catch { return json({ error: '미션을 삭제하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('admin/missions', error); return json({ error: '미션을 삭제하지 못했습니다.' }, 503); }
 }

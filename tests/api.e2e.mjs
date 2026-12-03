@@ -251,3 +251,12 @@ test('inventing mission names does not give a fresh submit limit', { skip }, asy
   }
   assert.ok(codes[429] >= 10, `the per-address ceiling (40/min) must apply: ${JSON.stringify(codes)}`);
 });
+
+test('service basics: health check, no account ids or full names on the public board', { skip }, async () => {
+  const health = await fetch(`${BASE}/api/health`);
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true });
+  assert.equal(health.headers.get('cache-control'), 'no-store');
+  const board = await (await fetch(`${BASE}/api/notices`)).json();
+  for (const n of board.notices ?? []) { assert.equal(n.authorId, undefined, 'account ids are not public'); assert.match(n.author, /^.\*\*$/, 'names are masked for everyone else'); }
+});

@@ -104,7 +104,7 @@ function ipv6Prefix(ip: string) {
  * ignored (everyone shares one key) unless TRUST_PROXY=1 says a reverse proxy sits in front;
  * then the right-most entry (added by that proxy) is used, never the client-controlled left side.
  */
-export function clientIp(request: Request) {
+export function clientIp(request: { headers: { get(name: string): string | null } }) {
   const h = request.headers;
   const forwarded = h.get('x-forwarded-for')?.split(',').map(s => s.trim()).filter(Boolean);
   let raw: string;

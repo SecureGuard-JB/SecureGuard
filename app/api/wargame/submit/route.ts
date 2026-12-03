@@ -1,3 +1,4 @@
+import { logServerError } from '@/lib/server-log';
 import { logAttempt } from '@/lib/attempt-log';
 import { missionsConfigured } from '@/lib/db';
 import { ownerForGuest, ownerForUser, verifyOwnerFlag } from '@/lib/missions';
@@ -70,5 +71,5 @@ export async function POST(request: Request) {
     if (!await claimClear(userId, mission.missionId, record, score)) return json({ error: '제출 상태가 바뀌었습니다. 이미 처리되었거나 다른 요청이 진행 중입니다. 화면을 새로고침한 뒤 확인하세요.' }, 409);
     const { records, completed } = await loadProgress(userId);
     return json({ correct: true, score, breakdown, previousBest: record.bestScore, hintsUsed: record.hintsUsed, wrongSubmissions: record.wrongSubmissions, stored: true, record: records[mission.missionId] ?? emptyRecord(mission.missionId), records: Object.values(records), completed });
-  } catch { return json({ error: '제출 결과를 저장하지 못했습니다.' }, 503); }
+  } catch (error) { logServerError('wargame/submit', error); return json({ error: '제출 결과를 저장하지 못했습니다.' }, 503); }
 }
