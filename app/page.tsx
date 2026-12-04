@@ -1,6 +1,6 @@
 ﻿import { auth } from '@/auth';
 import { databaseConfigured, missionsConfigured } from '@/lib/db';
-import { isAdminEmail } from '@/lib/admin';
+import { isAdmin } from '@/lib/admin';
 import { publishedMissions, toPublicMissions } from '@/lib/missions';
 import type { PublicMission } from '@/lib/mission-engine';
 import Playground from '@/components/Playground';
@@ -23,6 +23,6 @@ async function AuthenticatedHome() {
     catch { missionError = '미션 데이터를 불러오지 못했습니다. 데이터베이스 연결을 확인하세요.'; }
     if (!missionError && !missions.length) missionError = '등록된 미션이 없습니다. `npm run seed:missions`로 초기 미션을 넣거나 관리자 페이지에서 추가하세요.';
   }
-  const user = session?.user ? { name: session.user.name ?? '학습자', id: session.user.id ?? '', isAdmin: isAdminEmail(session.user.email) } : null;
+  const user = session?.user ? { name: session.user.name ?? '학습자', id: session.user.id ?? '', isAdmin: await isAdmin() } : null;
   return <Playground user={user} missions={missions} missionError={missionError} />;
 }

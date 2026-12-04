@@ -5,7 +5,7 @@ import { parseJsonBody, sameOrigin } from '@/lib/http';
 import { validateMission } from '@/lib/mission-engine';
 import { invalidateMissions, loadMissions } from '@/lib/missions';
 
-// Mission management for admins (ADMIN_EMAILS). Every request re-checks the server
+// Mission management for admins (admin password cookie). Every request re-checks the server
 // session; every write is validated by validateMission() (fields, rule, lesson, and
 // that the sample is an attack blocked in defense mode while the normal input is not).
 const json = (body: unknown, status = 200) => Response.json(body, { status });

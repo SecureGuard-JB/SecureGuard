@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { connectDB, databaseConfigured, Notice } from '@/lib/db';
 import mongoose from 'mongoose';
 import { parseJsonBody } from '@/lib/http';
-import { isAdminEmail } from '@/lib/admin';
+import { isAdmin } from '@/lib/admin';
 import { limitDurable } from '@/lib/rate-limit';
 import { maskName } from '@/lib/stats-pipelines';
 export async function GET() {
@@ -19,8 +19,9 @@ export async function GET() {
 async function mutate(request: Request, remove: boolean) {
   if (request.headers.get('origin') !== new URL(request.url).origin) return Response.json({ error: '허용되지 않은 요청입니다.' }, { status: 403 });
   if (!databaseConfigured()) return Response.json({ error: '서버 설정이 필요합니다.' }, { status: 503 });
+  const admin = remove && await isAdmin();
   const session = await auth();
-  if (!session?.user?.id) return Response.json({ error: '로그인이 필요합니다.' }, { status: 401 });
+  if (!admin && !session?.user?.id) return Response.json({ error: '로그인이 필요합니다.' }, { status: 401 });
   // Parse before the try: a malformed or oversized body is a client error (400/413), not a 503.
   const parsed = await parseJsonBody(request);
   if ('error' in parsed) return parsed.error;
@@ -29,8 +30,8 @@ async function mutate(request: Request, remove: boolean) {
     if (typeof id !== 'string' || !mongoose.isValidObjectId(id)) return Response.json({ error: '올바르지 않은 게시글입니다.' }, { status: 400 });
     if (!remove && (typeof title !== 'string' || typeof content !== 'string' || !title.trim() || title.length > 100 || !content.trim() || content.length > 5000)) return Response.json({ error: '제목 1~100자, 본문 1~5000자를 입력하세요.' }, { status: 400 });
     await connectDB();
-    // Authors manage their own posts; admins (ADMIN_EMAILS) may also remove anyone's post.
-    const filter = remove && isAdminEmail(session.user.email) ? { _id: id } : { _id: id, authorId: session.user.id };
+    // Authors manage their own posts; a signed-in admin (admin password cookie) may also remove anyone's post.
+    const filter = admin ? { _id: id } : { _id: id, authorId: session!.user!.id };
     const notice = remove ? await Notice.findOneAndDelete(filter) : await Notice.findOneAndUpdate(filter, { $set: { title: (title as string).trim(), content: (content as string).trim() } }, { new: true });
     if (!notice) return Response.json({ error: '게시글이 없거나 수정 권한이 없습니다.' }, { status: 404 });
     return Response.json({ notice });
