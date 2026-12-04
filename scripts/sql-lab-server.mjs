@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import initSqlJs from 'sql.js/dist/sql-wasm-inline.js';
 import { runSql } from '../lib/sandbox.ts';
 
+const stylesheet = readFileSync(new URL('./sql-lab.css', import.meta.url), 'utf8');
 const mission = JSON.parse(readFileSync(new URL('../data/missions.seed.json', import.meta.url), 'utf8'))
   .missions.find(item => item.missionId === 'injection');
 if (mission?.sandbox?.kind !== 'sql') throw new Error('SQL Injection 실습 설정을 찾을 수 없습니다.');
@@ -17,25 +18,17 @@ function page(result = null, username = '') {
   const profile = result?.rows[0];
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>관리자 로그인 | LABDESK</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#e9f0eb;color:#162922;font:16px/1.6 system-ui,sans-serif}
-header{padding:1.3rem max(1rem,calc((100vw - 980px)/2));background:#123b30;color:white;font-weight:800;letter-spacing:.06em}
-header span{color:#92d5ad;font-size:.7rem;margin-left:.6rem}main{max-width:980px;margin:5rem auto;padding:0 1rem;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(250px,.7fr);gap:2rem}
-section,aside{background:white;border:1px solid #d6e2d9;border-radius:18px;padding:2rem;box-shadow:0 10px 30px #183b2712}
-h1{font-size:2rem;margin:.3rem 0}h2{font-size:1.25rem;margin:0 0 .8rem}p{margin:.5rem 0 1.4rem}.eyebrow{color:#357a58;font-size:.75rem;font-weight:800;letter-spacing:.14em}
-label{display:block;font-weight:700;margin:1.3rem 0 .4rem}input{width:100%;padding:.85rem;border:1px solid #a9bcb0;border-radius:8px;font:inherit}input:focus{outline:2px solid #19714c}
-button{width:100%;margin-top:1.5rem;padding:.85rem;border:0;border-radius:8px;background:#176541;color:white;font:inherit;font-weight:700;cursor:pointer}
-.muted{font-size:.88rem;color:#567064}.result{margin-top:1.6rem;padding:1.2rem;border-radius:10px;background:#f0f7f1}.result.failed{background:#fff3f0}.result p{margin:.2rem 0}.result strong{font-size:1.15rem}
-dl{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}details{margin-top:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#193329;color:#effff4;padding:1rem;border-radius:8px;font-size:.82rem}
-@media(max-width:700px){main{display:block;margin:2rem auto}aside{margin-top:1rem}}
-</style></head><body><header>LABDESK <span>STAFF PORTAL</span></header><main>
-<section><p class="eyebrow">INTERNAL ACCESS</p><h1>관리자 로그인</h1><p>계정 아이디를 입력해 내부 포털에 접속하세요.</p>
+<title>관리자 로그인 | SQL LAB</title><link rel="stylesheet" href="/style.css"></head>
+<body><div class="app-shell"><aside class="sidebar"><a class="brand" href="/"><strong>SecureGuard</strong><span>OWASP WARGAME · SQL LAB</span></a>
+<div class="sidebar-foot"><strong>SQL Injection</strong><span>독립 실행 실습 서버</span></div></aside>
+<div class="main"><header class="topbar"><div class="crumbs"><span>SecureGuard</span><span aria-hidden="true">/</span><span>SQL LAB</span><span aria-hidden="true">/</span><strong>관리자 로그인</strong></div><span class="topbar-note">REAL HTTP · ISOLATED LAB</span></header>
+<main class="content"><div class="page-header"><p class="eyebrow">OWASP · INJECTION · SQL LAB</p><h1>관리자 로그인</h1><p>가짜 내부 포털에 아이디를 입력하고 서버가 실행한 SQL과 응답을 확인하세요.</p></div>
+<div class="lab-grid"><section class="panel"><h2>내부 포털 로그인</h2><p>계정 아이디를 입력해 내부 포털에 접속하세요.</p>
 <form action="/login" method="post"><label for="username">아이디</label><input id="username" name="username" value="${escapeHtml(username)}" maxlength="300" required autocomplete="off" spellcheck="false">
 <label for="password">비밀번호</label><input id="password" type="password" value="1234" readonly><p class="muted">이 실습에서는 비밀번호가 1234로 고정되어 있습니다.</p><button>로그인</button></form>
-${result ? `<div class="result${profile ? '' : ' failed'}" role="status"><strong>${status}</strong><p>HTTP ${result.httpStatus}</p>${result.error ? `<p>${escapeHtml(result.error)}</p>` : profile ? `<p>${escapeHtml(profile.name ?? '사용자')} 계정으로 접속이 허용되었습니다.</p><dl><dt>계정</dt><dd>${escapeHtml(profile.name ?? '')}</dd><dt>권한</dt><dd>${escapeHtml(profile.role ?? '')}</dd><dt>메모</dt><dd>${escapeHtml(profile.memo ?? '')}</dd></dl>` : '<p>일치하는 계정이 없습니다.</p>'}<details><summary>서버가 실행한 SQL 보기</summary><pre>${escapeHtml(result.query)}</pre></details></div>` : ''}
-</section><aside><p class="eyebrow">SECUREGUARD LAB</p><h2>실습용 공격 대상 서버</h2><p>이 페이지는 SecureGuard 사이트와 별도로 실행되는 실습 서버입니다. 로그인 요청은 여기서 직접 처리합니다.</p><p>데이터베이스는 요청마다 새로 만드는 가짜 SQLite 데이터입니다. 실제 계정이나 MongoDB에는 접근하지 않습니다.</p><p>로그인에 성공했다면 원래 미션 탭에서 같은 아이디로 판정을 받아 보세요.</p></aside>
-</main></body></html>`;
+${result ? `<div class="result${profile ? '' : ' failed'}" role="status"><div class="result-head"><div><p class="eyebrow">SERVER RESPONSE</p><strong>${status}</strong></div><code>HTTP ${result.httpStatus}</code></div>${result.error ? `<p>${escapeHtml(result.error)}</p>` : profile ? `<p>${escapeHtml(profile.name ?? '사용자')} 계정으로 접속이 허용되었습니다.</p><dl><dt>계정</dt><dd>${escapeHtml(profile.name ?? '')}</dd><dt>권한</dt><dd>${escapeHtml(profile.role ?? '')}</dd><dt>메모</dt><dd>${escapeHtml(profile.memo ?? '')}</dd></dl>` : '<p>일치하는 계정이 없습니다.</p>'}<details><summary>서버가 실행한 SQL 보기</summary><pre>${escapeHtml(result.query)}</pre></details></div>` : ''}
+</section><aside class="panel"><p class="eyebrow">SECUREGUARD LAB</p><h2>실습용 공격 대상 서버</h2><p>이 페이지는 SecureGuard 사이트와 별도로 실행되는 실습 서버입니다. 로그인 요청은 여기서 직접 처리합니다.</p><p>데이터베이스는 요청마다 새로 만드는 가짜 SQLite 데이터입니다. 실제 계정이나 MongoDB에는 접근하지 않습니다.</p><p>로그인에 성공했다면 원래 미션 탭에서 같은 아이디로 판정을 받아 보세요.</p></aside></div>
+<footer class="site-footer"><span>SecureGuard · SQL Injection 실습 서버</span><span>실제 계정과 데이터베이스는 사용하지 않습니다.</span></footer></main></div></div></body></html>`;
 }
 
 function send(response, status, contentType, body) {
@@ -43,7 +36,7 @@ function send(response, status, contentType, body) {
     'Content-Type': contentType,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
+    'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'",
   });
   response.end(body);
 }
@@ -78,6 +71,10 @@ export function createSqlLabServer() {
     }
     if (request.method === 'GET' && pathname === '/health') {
       send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ status: 'ok', service: 'sql-lab' }));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/style.css') {
+      send(response, 200, 'text/css; charset=utf-8', stylesheet);
       return;
     }
     if (request.method === 'GET' && pathname === '/') {

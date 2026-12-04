@@ -18,7 +18,13 @@ after(async () => {
 test('independent lab serves its own login page and health endpoint', async () => {
   const page = await fetch(base);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<form action="\/login" method="post">/);
+  const html = await page.text();
+  assert.match(html, /<form action="\/login" method="post">/);
+  assert.match(html, /<link rel="stylesheet" href="\/style.css">/);
+  const style = await fetch(`${base}/style.css`);
+  assert.equal(style.status, 200);
+  assert.match(style.headers.get('content-type'), /text\/css/);
+  assert.ok((await style.text()).length > 0);
   const health = await fetch(`${base}/health`);
   assert.deepEqual(await health.json(), { status: 'ok', service: 'sql-lab' });
 });

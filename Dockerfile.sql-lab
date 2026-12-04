@@ -6,6 +6,7 @@ RUN npm ci --omit=dev
 COPY data/missions.seed.json ./data/missions.seed.json
 COPY lib/sandbox.ts ./lib/sandbox.ts
 COPY scripts/sql-lab-server.mjs ./scripts/sql-lab-server.mjs
+COPY scripts/sql-lab.css ./scripts/sql-lab.css
 
 ENV HOST=0.0.0.0
 ENV PORT=4000
